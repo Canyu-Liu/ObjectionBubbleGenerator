@@ -64,7 +64,7 @@
         <el-col :span="12">
             <el-row>
                 <el-text class="mx-1">描边大小</el-text>
-                <el-input-number v-model="stroke_size" min="0" max="50" style="width: calc(100% - 80px);" />
+                <el-input-number v-model="stroke_size" :min="0" :max="50" style="width: calc(100% - 80px);" />
             </el-row>
         </el-col>
     </el-row>
@@ -106,13 +106,13 @@
         <el-col :span="9">
             <el-row>
                 <el-text class="mx-1">X:</el-text>
-                <el-input-number min="-10" max="10" v-model="shadow_positionx" style="width: calc(100% - 30px);" />
+                <el-input-number :min="-10" :max="10" v-model="shadow_positionx" style="width: calc(100% - 30px);" />
             </el-row>
         </el-col>
         <el-col :span="9">
             <el-row>
                 <el-text class="mx-1">Y:</el-text>
-                <el-input-number min="-10" max="10" v-model="shadow_positiony" style="width: calc(100% - 30px);" />
+                <el-input-number :min="-10" :max="10" v-model="shadow_positiony" style="width: calc(100% - 30px);" />
             </el-row>
         </el-col>
     </el-row>
