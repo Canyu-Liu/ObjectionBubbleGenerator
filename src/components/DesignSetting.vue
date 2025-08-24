@@ -115,7 +115,7 @@
         <el-col :span="12">
             <el-row>
                 <el-text class="mx-1">文字旋转</el-text>
-                <el-input-number v-model="text_rotation" :min="-180" :max="180" style="width: calc(100% - 80px);" />
+                <el-input-number v-model="text_rotation" :min="-180" :max="180" :step="1" style="width: calc(100% - 80px);" />
             </el-row>
         </el-col>
         <el-col :span="12">
@@ -219,7 +219,17 @@ const line_spacing = computed({
 
 const text_rotation = computed({
     get: () => store.text_rotation,
-    set: (value) => store.text_rotation = value
+    set: (value) => {
+        // 标准化角度值到-180到180范围内
+        let normalizedValue = value;
+        while (normalizedValue > 180) {
+            normalizedValue -= 360;
+        }
+        while (normalizedValue < -180) {
+            normalizedValue += 360;
+        }
+        store.text_rotation = normalizedValue;
+    }
 });
 
 // watch(() => store.bubbles_style, (newVal) => {
