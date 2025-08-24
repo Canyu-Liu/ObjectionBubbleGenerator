@@ -13,8 +13,13 @@
             <el-row>
                 <el-text class="mx-1">字体样式</el-text>
                 <el-select v-model="bubblesfontstyle" placeholder="选择字体" style="width: calc(100% - 80px);">
-                    <el-option v-for="bubblesfont in bubblesfonts" :key="bubblesfont.id" :label="bubblesfont.name"
-                        :value="bubblesfont.url"></el-option>
+                    <el-option v-for="bubblesfont in allFonts" :key="bubblesfont.id" :label="bubblesfont.name"
+                        :value="bubblesfont.url">
+                        <span :style="{ color: bubblesfont.isCustom ? '#67C23A' : '#333' }">
+                            {{ bubblesfont.name }}
+                            {{ bubblesfont.isCustom ? ' (自定义)' : '' }}
+                        </span>
+                    </el-option>
                 </el-select>
             </el-row>
         </el-col>
@@ -23,7 +28,7 @@
         <el-col :span="12">
             <el-row>
                 <el-text class="mx-1">字体大小</el-text>
-                <el-input-number v-model="font_size" :min="10" :max="1000" style="width: calc(100% - 80px);" />
+                <el-input-number v-model="font_size" :min="10" :max="1000" :precision="1" style="width: calc(100% - 80px);" />
             </el-row>
         </el-col>
         <el-col :span="12">
@@ -84,13 +89,13 @@
         <el-col :span="9">
             <el-row>
                 <el-text class="mx-1">X:</el-text>
-                <el-input-number v-model="text_positionx" style="width: calc(100% - 30px);" />
+                <el-input-number v-model="text_positionx" :precision="1" style="width: calc(100% - 30px);" />
             </el-row>
         </el-col>
         <el-col :span="9">
             <el-row>
                 <el-text class="mx-1">Y:</el-text>
-                <el-input-number v-model="text_positiony" style="width: calc(100% - 30px);" />
+                <el-input-number v-model="text_positiony" :precision="1" style="width: calc(100% - 30px);" />
             </el-row>
         </el-col>
     </el-row>
@@ -112,15 +117,15 @@
         </el-col>
     </el-row>
     <el-row :gutter="0" justify="center">
-        <el-col :span="12">
+        <el-col :span="14">
             <el-row>
                 <el-text class="mx-1">文字旋转</el-text>
-                <el-input-number v-model="text_rotation" :min="-180" :max="180" :step="1" style="width: calc(100% - 80px);" />
+                <el-input-number v-model="text_rotation" :min="-180" :max="180" :step="1" :precision="1" style="width: calc(100% - 80px);" />
             </el-row>
         </el-col>
-        <el-col :span="12">
+        <el-col :span="10">
             <el-row>
-                <el-slider v-model="text_rotation" :min="-180" :max="180" style="width: calc(100% - 20px); margin-top: 10px;" />
+                <el-slider v-model="text_rotation" :min="-180" :max="180" style="width: calc(100% - 20px); " />
             </el-row>
         </el-col>
     </el-row>
@@ -186,6 +191,9 @@ const bubblesfontstyle = computed({
 })
 
 const bubblesfonts = computed(() => store.bubblesfonts)
+
+// 获取所有字体（内置 + 自定义）
+const allFonts = computed(() => store.getAllFonts())
 
 const font_size = computed({
     get: () => store.font_size,

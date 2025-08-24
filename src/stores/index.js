@@ -58,4 +58,99 @@ export const store = reactive({
   letter_spacing: 0, // 默认文字间距为 0
    // 新增文字旋转属性
   text_rotation: 0, // 默认文字旋转角度为 0
+  
+  // 自定义字体管理
+  customFonts: [], // 存储用户导入的自定义字体
+  
+  // 添加自定义字体
+  async addCustomFont(fontData) {
+    this.customFonts.push(fontData);
+    await this.saveCustomFontsToStorage();
+  },
+  
+  // 删除自定义字体
+  async removeCustomFont(fontId) {
+    this.customFonts = this.customFonts.filter(font => font.id !== fontId);
+    await this.saveCustomFontsToStorage();
+  },
+  
+  // 保存自定义字体到存储（使用 IndexedDB）
+  async saveCustomFontsToStorage() {
+    try {
+      const { fontStorage } = await import('@/utils/fontStorage.js');
+      
+      // 保存每个字体到 IndexedDB
+      for (const font of this.customFonts) {
+        // 创建一个纯净的字体数据对象，确保可以被 IndexedDB 存储
+        const cleanFontData = {
+          id: font.id,
+          name: font.name,
+          url: font.url,
+          fontFamily: font.fontFamily,
+          isCustom: font.isCustom,
+          fileSize: font.fileSize || 0,
+          importDate: font.importDate || new Date().toISOString()
+        };
+        
+        await fontStorage.saveFont(cleanFontData);
+      }
+      
+      // 在 localStorage 中只保存字体的元数据（不包含字体文件数据）
+      const fontMeta = this.customFonts.map(font => ({
+        id: font.id,
+        name: font.name,
+        fontFamily: font.fontFamily,
+        isCustom: font.isCustom
+      }));
+      
+      localStorage.setItem('objection-custom-fonts-meta', JSON.stringify(fontMeta));
+    } catch (error) {
+      console.error('保存自定义字体失败:', error);
+      throw new Error('保存字体失败: ' + error.message);
+    }
+  },
+  
+  // 从存储加载自定义字体
+  async loadCustomFontsFromStorage() {
+    try {
+      const { fontStorage } = await import('@/utils/fontStorage.js');
+      
+      // 从 IndexedDB 加载完整的字体数据
+      const storedFonts = await fontStorage.getAllFonts();
+      this.customFonts = storedFonts || [];
+      
+      console.log(`从存储中加载了 ${this.customFonts.length} 个自定义字体`);
+    } catch (error) {
+      console.warn('加载自定义字体失败，尝试从 localStorage 恢复:', error);
+      
+      // 备用方案：从 localStorage 加载元数据
+      try {
+        const saved = localStorage.getItem('objection-custom-fonts-meta');
+        if (saved) {
+          const fontMeta = JSON.parse(saved);
+          console.warn('只能加载字体元数据，字体文件可能丢失。请重新导入字体。');
+          // 清空，因为没有完整数据
+          this.customFonts = [];
+        }
+      } catch (metaError) {
+        console.warn('加载字体元数据也失败:', metaError);
+        this.customFonts = [];
+      }
+    }
+  },
+  
+  // 删除指定字体的存储数据
+  async removeCustomFontFromStorage(fontId) {
+    try {
+      const { fontStorage } = await import('@/utils/fontStorage.js');
+      await fontStorage.deleteFont(fontId);
+    } catch (error) {
+      console.warn('删除字体存储数据失败:', error);
+    }
+  },
+  
+  // 获取所有字体（内置 + 自定义）
+  getAllFonts() {
+    return [...this.bubblesfonts, ...this.customFonts];
+  }
 });

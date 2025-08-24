@@ -437,7 +437,9 @@ const handleMouseUp = () => {
 
 // 获取当前字体的字体系列名
 const getCurrentFontFamily = () => {
-    const currentFont = store.bubblesfonts.find(font => font.url === bubblesfontstyle.value);
+    // 从所有字体（内置+自定义）中查找当前选中的字体
+    const allFonts = store.getAllFonts();
+    const currentFont = allFonts.find(font => font.url === bubblesfontstyle.value);
     return currentFont?.fontFamily || 'ZitijiaAiZaoZiJianKe'; // 默认使用阿里妈妈东方大楷
 };
 

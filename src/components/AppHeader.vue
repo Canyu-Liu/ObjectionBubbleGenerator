@@ -5,13 +5,21 @@
             <img style="height: 80%" src="/logo.png" alt="Element logo" />
             <el-text class="custom-font">气泡制作器</el-text>
         </el-menu-item>
-        <el-menu-item index="1"> <el-text class="about-item" @click="$emit('about')">关于</el-text></el-menu-item>
-        <el-menu-item index="2"> <el-button type="primary" @click="$emit('export')">导出</el-button></el-menu-item>
+        <el-menu-item index="1"> 
+            <el-button type="success" @click="$emit('import-font')" :icon="Upload">导入字体</el-button>
+        </el-menu-item>
+        <el-menu-item index="2"> 
+            <el-text class="about-item" @click="$emit('about')">关于</el-text>
+        </el-menu-item>
+        <el-menu-item index="3"> 
+            <el-button type="primary" @click="$emit('export')">导出</el-button>
+        </el-menu-item>
     </el-menu>
 </template>
 
 <script lang="ts" setup>
 import { ref,onMounted } from 'vue'
+import { Upload } from '@element-plus/icons-vue'
 import { store } from '@/stores/index.js'
 
 const activeIndex = ref('1')
