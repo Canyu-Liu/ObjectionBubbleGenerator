@@ -14,8 +14,8 @@ export const store = reactive({
   ],
   //气泡文字
   bubbles_text: '',
-  //气泡文字的字体样式
-  bubblesfontstyle: import.meta.env.BASE_URL +'fonts/AlimamaDongFangDaKai-Regular.ttf',
+  //气泡文字的字体样式 
+  bubblesfontstyle: 'AlimamaDongFangDaKai', 
   //气泡文字的颜色
   bubbles_text_color: 'rgb(251, 0, 2)',
   //描边开关
@@ -33,24 +33,25 @@ export const store = reactive({
   //文字位置
   text_positionx: 0,
   text_positiony: 0,  // 字体列表
+  // 字体列表 - 改为使用字体系列名，因为这些是分片字体
   bubblesfonts: [
     { 
       id: 1, 
       name: '字体家Ai造字剑客', 
-      url: import.meta.env.BASE_URL +'fonts/ZitijiaAiZaoZiJianKe.ttf',
+      url: 'ZitijiaAiZaoZiJianKe', // 使用字体系列名
       fontFamily: 'ZitijiaAiZaoZiJianKe' // 分片字体系列名
     },
     { 
       id: 2, 
       name: '阿里妈妈东方大楷', 
-      url: import.meta.env.BASE_URL +'fonts/AlimamaDongFangDaKai-Regular.ttf',
+      url: 'AlimamaDongFangDaKai', // 使用字体系列名
       fontFamily: 'AlimamaDongFangDaKai' // 分片字体系列名
     },
     { 
       id: 3, 
       name: '阿里妈妈刀隶体', 
-      url: import.meta.env.BASE_URL +'fonts/AlimamaDaoLiTi.ttf',
-      fontFamily: 'AlimamaDaoLiTi' // 如果有分片版本的话
+      url: 'AlimamaDaoLiTi', // 使用字体系列名
+      fontFamily: 'AlimamaDaoLiTi' // 分片字体系列名
     }
   ],
   font_size: 500, // 默认字体大小

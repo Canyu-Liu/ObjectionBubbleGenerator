@@ -4,12 +4,12 @@
         <el-menu-item index="0">
             <img style="height: 80%" src="/logo.png" alt="Element logo" />
             <el-text class="custom-font">气泡制作器</el-text>
-        </el-menu-item>
+        </el-menu-item> 
         <el-menu-item index="1"> 
-            <el-button type="success" @click="$emit('import-font')" :icon="Upload">导入字体</el-button>
+            <el-text class="about-item" @click="$emit('about')">关于</el-text>
         </el-menu-item>
         <el-menu-item index="2"> 
-            <el-text class="about-item" @click="$emit('about')">关于</el-text>
+            <el-button type="success" @click="$emit('import-font')" :icon="Upload">导入字体</el-button>
         </el-menu-item>
         <el-menu-item index="3"> 
             <el-button type="primary" @click="$emit('export')">导出</el-button>
@@ -21,22 +21,23 @@
 import { ref,onMounted } from 'vue'
 import { Upload } from '@element-plus/icons-vue'
 import { store } from '@/stores/index.js'
+import '@/assets/AlimamaDongFangDaKai-font.css'; // 导入阿里妈妈东方大楷分片字体CSS
 
 const activeIndex = ref('1')
 const handleSelect = (key: string, keyPath: string[]) => {
     // console.log(key, keyPath);
 }
 
-onMounted(() => {
-    const style = document.createElement('style')
-    style.innerHTML = `
-        @font-face {
-            font-family: 'AlimamaDongFangDaKai';
-            src: url('${store.bubblesfontstyle}') format('truetype');
-        }
-    `
-    document.head.appendChild(style)
-})
+// onMounted(() => {
+//     const style = document.createElement('style')
+//     style.innerHTML = `
+//         @font-face {
+//             font-family: 'AlimamaDongFangDaKai';
+//             src: url('${store.bubblesfontstyle}') format('truetype');
+//         }
+//     `
+//     document.head.appendChild(style)
+// })
 </script>
 
 <style>

@@ -437,15 +437,18 @@ const handleMouseUp = () => {
 
 // 获取当前字体的字体系列名
 const getCurrentFontFamily = () => {
+    // 如果bubblesfontstyle直接是字体系列名，直接返回
+    if (typeof bubblesfontstyle.value === 'string' && !bubblesfontstyle.value.includes('/')) {
+        return bubblesfontstyle.value;
+    }
+    
     // 从所有字体（内置+自定义）中查找当前选中的字体
     const allFonts = store.getAllFonts();
     const currentFont = allFonts.find(font => font.url === bubblesfontstyle.value);
-    return currentFont?.fontFamily || 'ZitijiaAiZaoZiJianKe'; // 默认使用阿里妈妈东方大楷
+    return currentFont?.fontFamily || 'AlimamaDongFangDaKai'; // 默认使用阿里妈妈东方大楷
 };
 
-// 字体加载状态管理
-const fontLoadingPromises = new Map();
-const fontLoadedCache = new Set(); // 缓存已加载的字体
+// 绘制防抖管理
 let redrawTimer: ReturnType<typeof setTimeout> | null = null;
 
 // 防抖重绘函数 
@@ -473,7 +476,7 @@ const debounceRedraw = () => {
                 return;
             }
             
-            // 串行执行，避免Canvas资源竞争
+            // 直接绘制，不等待字体加载检查
             await drawTextCanvas();
             await drawShadowCanvas();
             drawTransformBox(); // 重新绘制变换框
@@ -483,84 +486,6 @@ const debounceRedraw = () => {
             redrawTimer = null;
         }
     }, 150); // 增加防抖时间到150ms
-};
-
-// 检查字体是否已加载
-const checkFontLoaded = async (fontFamily: string, text: string) => {
-    // 检查缓存，如果字体已经加载过，直接返回
-    const cacheKey = fontFamily;
-    if (fontLoadedCache.has(cacheKey)) {
-        return Promise.resolve();
-    }
-    
-    // 如果已经有正在加载的Promise，直接返回
-    const key = `${fontFamily}-${text}`;
-    if (fontLoadingPromises.has(key)) {
-        return fontLoadingPromises.get(key);
-    }
-
-    // 创建字体加载Promise
-    const fontLoadPromise = new Promise<void>((resolve, reject) => {
-        let timeoutId: ReturnType<typeof setTimeout>;
-        
-        // 设置超时机制，避免无限等待
-        const timeout = setTimeout(() => {
-            console.warn(`字体 ${fontFamily} 加载超时`);
-            // 即使超时也标记为已加载，避免重复检查
-            fontLoadedCache.add(cacheKey);
-            resolve(); // 超时时也resolve，让绘制继续进行
-        }, 2000); // 减少超时时间到2秒
-
-        // 检查document.fonts API是否可用
-        if (document.fonts && document.fonts.check) {
-            const checkFont = () => {
-                try {
-                    // 检查指定字体和文字是否可用
-                    if (document.fonts.check(`bold ${font_size.value}px "${fontFamily}"`, text)) {
-                        clearTimeout(timeout);
-                        fontLoadedCache.add(cacheKey); // 添加到缓存
-                        resolve();
-                    } else {
-                        // 如果字体还没加载完成，等待一小段时间后再检查
-                        timeoutId = setTimeout(checkFont, 100); // 增加检查间隔
-                    }
-                } catch (error) {
-                    clearTimeout(timeout);
-                    console.warn('字体检查出错:', error);
-                    fontLoadedCache.add(cacheKey); // 即使出错也标记为已加载
-                    resolve(); // 出错时也resolve，让绘制继续进行
-                }
-            };
-            checkFont();
-        } else {
-            // 如果浏览器不支持document.fonts API，直接标记为已加载
-            fontLoadedCache.add(cacheKey);
-            clearTimeout(timeout);
-            resolve();
-        }
-    });
-
-    fontLoadingPromises.set(key, fontLoadPromise);
-    return fontLoadPromise;
-};
-
-const loadFont = () => {
-    const fontFamily = getCurrentFontFamily();
-    const text = bubbles_text.value || '测试';
-    
-    // 等待字体加载完成
-    checkFontLoaded(fontFamily, text)
-        .then(() => {
-            // 字体加载完成后再绘制
-            drawTextCanvas();
-            drawShadowCanvas();
-        })
-        .catch(error => {
-            console.warn('字体加载检测失败，使用默认绘制:', error);
-            // 即使检测失败也要绘制，避免界面卡死
-            drawTextCanvas();
-            drawShadowCanvas();
-        });
 };
 
 const drawBubbleCanvas = () => {
@@ -655,88 +580,83 @@ const drawShadowCanvas = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return Promise.resolve();
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);    // 如果阴影开关关闭，直接返回
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // 如果阴影开关关闭，直接返回
     if (!shadow_switch.value) return Promise.resolve();
 
     const fontFamily = getCurrentFontFamily();
     const text = bubbles_text.value || '';
     
-    // 只在文字不为空且字体未缓存时检查字体加载
-    const fontLoadPromise = (text && !fontLoadedCache.has(fontFamily)) ? 
-        checkFontLoaded(fontFamily, text).catch(error => {
-            console.warn('等待字体加载时出错:', error);
-        }) : 
-        Promise.resolve();
+    // 对于分片字体，直接绘制，不需要等待检查
+    ctx.font = `bold ${font_size.value}px '${fontFamily}', sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
+    ctx.lineJoin = 'round'; // 改善描边效果
 
-    return fontLoadPromise.then(() => {
-        ctx.font = `bold ${font_size.value}px '${fontFamily}', sans-serif`;
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
-        ctx.lineJoin = 'round'; // 改善描边效果
+    const lines = text.split('\n');
+    const totalHeight = lines.length * font_size.value * line_spacing.value;
+    const baseX = canvas.width / 2 + (text_positionx.value * 10 || 0);
+    const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2 + (text_positiony.value * 10 || 0);
+    
+    // 应用旋转变换
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.rotate(text_rotation.value * (Math.PI / 180));
+    ctx.translate(-baseX, -baseY);
 
-        const lines = text.split('\n');
-        const totalHeight = lines.length * font_size.value * line_spacing.value;
-        const baseX = canvas.width / 2 + (text_positionx.value * 10 || 0);
-        const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2 + (text_positiony.value * 10 || 0);
-        
-        // 应用旋转变换
-        ctx.save();
-        ctx.translate(baseX, baseY);
-        ctx.rotate(text_rotation.value * (Math.PI / 180));
-        ctx.translate(-baseX, -baseY);
+    // 定义多个阴影层次
+    const shadowLayers = [
+        { offsetX: shadow_positionx.value, offsetY: shadow_positiony.value, color: bubbles_shadow_color.value },
+        { offsetX: shadow_positionx.value * 1.5, offsetY: shadow_positiony.value * 1.5, color: bubbles_shadow_color.value },
+        { offsetX: shadow_positionx.value * 2, offsetY: shadow_positiony.value * 2, color: bubbles_shadow_color.value },
+        { offsetX: shadow_positionx.value * 2.5, offsetY: shadow_positiony.value * 2.5, color: bubbles_shadow_color.value },
+        { offsetX: shadow_positionx.value * 3, offsetY: shadow_positiony.value * 3, color: bubbles_shadow_color.value },
+        { offsetX: shadow_positionx.value * 3.5, offsetY: shadow_positiony.value * 3.5, color: bubbles_shadow_color.value },
+        { offsetX: shadow_positionx.value * 4, offsetY: shadow_positiony.value * 4, color: bubbles_shadow_color.value },
+        { offsetX: shadow_positionx.value * 4.5, offsetY: shadow_positiony.value * 4.5, color: bubbles_shadow_color.value },
+        { offsetX: shadow_positionx.value * 5, offsetY: shadow_positiony.value * 5, color: bubbles_shadow_color.value },
+        // 可根据需要添加更多阴影层次
+    ];
 
-        // 定义多个阴影层次
-        const shadowLayers = [
-            { offsetX: shadow_positionx.value, offsetY: shadow_positiony.value, color: bubbles_shadow_color.value },
-            { offsetX: shadow_positionx.value * 1.5, offsetY: shadow_positiony.value * 1.5, color: bubbles_shadow_color.value },
-            { offsetX: shadow_positionx.value * 2, offsetY: shadow_positiony.value * 2, color: bubbles_shadow_color.value },
-            { offsetX: shadow_positionx.value * 2.5, offsetY: shadow_positiony.value * 2.5, color: bubbles_shadow_color.value },
-            { offsetX: shadow_positionx.value * 3, offsetY: shadow_positiony.value * 3, color: bubbles_shadow_color.value },
-            { offsetX: shadow_positionx.value * 3.5, offsetY: shadow_positiony.value * 3.5, color: bubbles_shadow_color.value },
-            { offsetX: shadow_positionx.value * 4, offsetY: shadow_positiony.value * 4, color: bubbles_shadow_color.value },
-            { offsetX: shadow_positionx.value * 4.5, offsetY: shadow_positiony.value * 4.5, color: bubbles_shadow_color.value },
-            { offsetX: shadow_positionx.value * 5, offsetY: shadow_positiony.value * 5, color: bubbles_shadow_color.value },
-            // 可根据需要添加更多阴影层次
-        ];
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const y = baseY + i * font_size.value * line_spacing.value;
 
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const y = baseY + i * font_size.value * line_spacing.value;
+        shadowLayers.forEach(layer => {
+            // 绘制描边文字
+            if (stroke_switch.value) {
+                ctx.lineWidth = stroke_size.value * 3;
+                ctx.strokeStyle = bubbles_shadow_color.value; // 描边颜色保持不变
 
-            shadowLayers.forEach(layer => {
-                // 绘制描边文字
-                if (stroke_switch.value) {
-                    ctx.lineWidth = stroke_size.value * 3;
-                    ctx.strokeStyle = bubbles_shadow_color.value; // 描边颜色保持不变
-
-                    ctx.fillStyle = layer.color;
-
-                    if (letter_spacing.value !== 0) {
-                        const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
-                        const x = baseX + layer.offsetX - totalTextWidth / 2;
-                        drawStrokeTextWithSpacing(ctx, line, x, y + layer.offsetY, letter_spacing.value * 10);
-                    } else {
-                        const x = baseX + layer.offsetX;
-                        ctx.strokeText(line, x, y + layer.offsetY);
-                    }
-                }
-
-                // 绘制填充文字
                 ctx.fillStyle = layer.color;
+
                 if (letter_spacing.value !== 0) {
                     const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
                     const x = baseX + layer.offsetX - totalTextWidth / 2;
-                    drawTextWithSpacing(ctx, line, x, y + layer.offsetY, letter_spacing.value * 10);
+                    drawStrokeTextWithSpacing(ctx, line, x, y + layer.offsetY, letter_spacing.value * 10);
                 } else {
                     const x = baseX + layer.offsetX;
-                    ctx.fillText(line, x, y + layer.offsetY);
+                    ctx.strokeText(line, x, y + layer.offsetY);
                 }
-            });
-        }
+            }
 
-        // 恢复画布状态
-        ctx.restore();
-    });
+            // 绘制填充文字
+            ctx.fillStyle = layer.color;
+            if (letter_spacing.value !== 0) {
+                const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
+                const x = baseX + layer.offsetX - totalTextWidth / 2;
+                drawTextWithSpacing(ctx, line, x, y + layer.offsetY, letter_spacing.value * 10);
+            } else {
+                const x = baseX + layer.offsetX;
+                ctx.fillText(line, x, y + layer.offsetY);
+            }
+        });
+    }
+
+    // 恢复画布状态
+    ctx.restore();
+    return Promise.resolve();
 };
 
 const drawTextCanvas = () => {
@@ -751,64 +671,57 @@ const drawTextCanvas = () => {
     const fontFamily = getCurrentFontFamily();
     const text = bubbles_text.value || '';
     
-    // 只在文字不为空且字体未缓存时检查字体加载
-    const fontLoadPromise = (text && !fontLoadedCache.has(fontFamily)) ? 
-        checkFontLoaded(fontFamily, text).catch(error => {
-            console.warn('等待字体加载时出错:', error);
-        }) : 
-        Promise.resolve();
+    // 对于分片字体，直接绘制，不需要等待检查
+    ctx.font = `bold ${font_size.value}px '${fontFamily}', sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
+    ctx.lineJoin = 'round'; // 改善描边效果
 
-    return fontLoadPromise.then(() => {
-        ctx.font = `bold ${font_size.value}px '${fontFamily}', sans-serif`;
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
-        ctx.lineJoin = 'round'; // 改善描边效果
+    const lines = text.split('\n');
+    const totalHeight = lines.length * font_size.value * line_spacing.value;
+    const baseX = canvas.width / 2 + (text_positionx.value * 10 || 0);
+    const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2  + (text_positiony.value * 10 || 0);
 
-        const lines = text.split('\n');
-        const totalHeight = lines.length * font_size.value * line_spacing.value;
-        const baseX = canvas.width / 2 + (text_positionx.value * 10 || 0);
-        const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2  + (text_positiony.value * 10 || 0);
+    // 应用旋转变换
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.rotate(text_rotation.value * (Math.PI / 180));
+    ctx.translate(-baseX, -baseY);
 
-        // 应用旋转变换
-        ctx.save();
-        ctx.translate(baseX, baseY);
-        ctx.rotate(text_rotation.value * (Math.PI / 180));
-        ctx.translate(-baseX, -baseY);
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const y = baseY + i * font_size.value * line_spacing.value;
 
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const y = baseY + i * font_size.value * line_spacing.value;
+        // 绘制描边文字
+        if (stroke_switch.value) {
+            ctx.lineWidth = stroke_size.value;
+            ctx.strokeStyle = bubbles_shadow_color.value; // 描边颜色保持不变
 
-            // 绘制描边文字
-            if (stroke_switch.value) {
-                ctx.lineWidth = stroke_size.value;
-                ctx.strokeStyle = bubbles_shadow_color.value; // 描边颜色保持不变
-
-                if (letter_spacing.value !== 0) {
-                    const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
-                    const x = baseX - totalTextWidth / 2;
-                    drawStrokeTextWithSpacing(ctx, line, x, y, letter_spacing.value * 10);
-                } else {
-                    const x = baseX;
-                    ctx.strokeText(line, x, y);
-                }
-            }
-
-            // 绘制填充文字
-            ctx.fillStyle = bubbles_text_color.value;
             if (letter_spacing.value !== 0) {
                 const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
                 const x = baseX - totalTextWidth / 2;
-                drawTextWithSpacing(ctx, line, x, y, letter_spacing.value * 10);
+                drawStrokeTextWithSpacing(ctx, line, x, y, letter_spacing.value * 10);
             } else {
                 const x = baseX;
-                ctx.fillText(line, x, y);
+                ctx.strokeText(line, x, y);
             }
         }
-        
-        // 恢复画布状态
-        ctx.restore();
-    });
+
+        // 绘制填充文字
+        ctx.fillStyle = bubbles_text_color.value;
+        if (letter_spacing.value !== 0) {
+            const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
+            const x = baseX - totalTextWidth / 2;
+            drawTextWithSpacing(ctx, line, x, y, letter_spacing.value * 10);
+        } else {
+            const x = baseX;
+            ctx.fillText(line, x, y);
+        }
+    }
+    
+    // 恢复画布状态
+    ctx.restore();
+    return Promise.resolve();
 };
 
 const exportAsImage = () => {
@@ -856,16 +769,9 @@ watch(
   ],
   () => {
     debounceRedraw(); // 使用防抖重绘
+    console.log('属性变化，触发重绘');
   }
 );
-
-// 特别监听字体样式变化，清理字体加载缓存
-watch(bubblesfontstyle, () => {
-    // 当字体变化时，清除所有字体加载缓存
-    fontLoadingPromises.clear();
-    fontLoadedCache.clear(); // 也清理字体缓存
-    debounceRedraw();
-});
 
 // 监听文字内容变化，自动显示变换框
 watch(bubbles_text, (newText) => {
@@ -889,22 +795,8 @@ watch(bubbles_text, (newText) => {
 });
 
 onMounted(() => {
-    // 预加载常用字符的字体
-    const commonChars = '一二三四五六七八九十abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    const fontFamily = getCurrentFontFamily();
-    
-    // 异步预加载字体
-    checkFontLoaded(fontFamily, commonChars)
-        .then(() => {
-            return loadFont();
-        })
-        .catch(error => {
-            console.warn('预加载字体失败:', error);
-            return loadFont();
-        })
-        .finally(() => {
-            drawBubbleCanvas();
-        });
+    // 对于分片字体系统，直接初始化绘制即可
+    drawBubbleCanvas();
 });
 </script>
 
