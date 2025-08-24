@@ -6,6 +6,9 @@
 
 https://objection.yvfox.com/generate/
 
+## 关于内置字体
+仓库内没有包含字体文件，需要自行处理字体（字体分片后再放入public/fonts）
+
 ## 部署
 
 ```sh

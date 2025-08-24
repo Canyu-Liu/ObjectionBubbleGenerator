@@ -476,7 +476,11 @@ const debounceRedraw = () => {
                 return;
             }
             
-            // 直接绘制，不等待字体加载检查
+            // 在绘制前尝试确保当前字体对要绘制的文本已加载（对分片字体有效）
+            const fontFamily = getCurrentFontFamily();
+            await ensureFontLoadedForText(fontFamily, text);
+
+            // 执行绘制
             await drawTextCanvas();
             await drawShadowCanvas();
             drawTransformBox(); // 重新绘制变换框
@@ -486,6 +490,24 @@ const debounceRedraw = () => {
             redrawTimer = null;
         }
     }, 150); // 增加防抖时间到150ms
+};
+
+// 确保指定字体已为要绘制的文本加载完毕（用于分片字体按需加载后触发重绘）
+const ensureFontLoadedForText = async (fontFamily: string, text: string) => {
+    if (!text || !fontFamily) return;
+    try {
+        // 如果支持 FontFaceSet API，尝试加载包含当前文本的字体片段
+        if (document.fonts && typeof document.fonts.load === 'function') {
+            // load 的第二个参数可传要测试的字符/字符串，以便按需加载对应的分片
+            const size = Math.max(16, Math.floor(font_size.value));
+            const loadPromise = document.fonts.load(`bold ${size}px "${fontFamily}"`, text);
+            // 设置一个短超时（800ms）以避免阻塞渲染
+            await Promise.race([loadPromise, new Promise(resolve => setTimeout(resolve, 800))]);
+        }
+    } catch (e) {
+        // 忽略字体加载错误，继续绘制（会使用回退字体）
+        // console.warn('字体加载等待失败:', e);
+    }
 };
 
 const drawBubbleCanvas = () => {
@@ -769,7 +791,6 @@ watch(
   ],
   () => {
     debounceRedraw(); // 使用防抖重绘
-    console.log('属性变化，触发重绘');
   }
 );
 

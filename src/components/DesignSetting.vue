@@ -243,6 +243,10 @@ const text_rotation = computed({
 // watch(() => store.bubbles_style, (newVal) => {
 //     console.log('当前的 bubbles_style 值:', newVal);
 // });
+
+// watch(bubbles_text, (newVal) => {
+//     console.log('当前的气泡文字值:', newVal);
+// });
 </script>
 
 <style lang="scss">
