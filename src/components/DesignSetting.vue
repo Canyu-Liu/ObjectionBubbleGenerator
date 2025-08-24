@@ -112,6 +112,19 @@
         </el-col>
     </el-row>
     <el-row :gutter="0" justify="center">
+        <el-col :span="12">
+            <el-row>
+                <el-text class="mx-1">文字旋转</el-text>
+                <el-input-number v-model="text_rotation" :min="-180" :max="180" style="width: calc(100% - 80px);" />
+            </el-row>
+        </el-col>
+        <el-col :span="12">
+            <el-row>
+                <el-slider v-model="text_rotation" :min="-180" :max="180" style="width: calc(100% - 20px); margin-top: 10px;" />
+            </el-row>
+        </el-col>
+    </el-row>
+    <el-row :gutter="0" justify="center">
         <el-col :span="24">
             <el-row>
                 <el-text class="mx-1">气泡文字</el-text>
@@ -202,6 +215,11 @@ const shadow_switch = computed({
 const line_spacing = computed({
     get: () => store.line_spacing,
     set: (value) => store.line_spacing = value
+});
+
+const text_rotation = computed({
+    get: () => store.text_rotation,
+    set: (value) => store.text_rotation = value
 });
 
 // watch(() => store.bubbles_style, (newVal) => {

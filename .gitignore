@@ -28,3 +28,9 @@ coverage
 *.sw?
 
 *.tsbuildinfo
+
+# 忽略字体文件
+*.ttf
+*.otf
+*.woff
+*.woff2

@@ -13,6 +13,9 @@
 <script lang="ts" setup>
 import { ref, onMounted, watch, computed } from 'vue';
 import { store } from '@/stores/index.js';
+import '@/assets/AlimamaDongFangDaKai-font.css'; // 导入阿里妈妈东方大楷分片字体CSS
+import '@/assets/ZitijiaAiZaoZiJianKe-font.css'; // 导入新字体的分片CSS
+import '@/assets/AlimamaDaoLiTi-font.css'; // 阿里妈妈刀隶体
 
 // 声明要触发的事件
 const emit = defineEmits<{
@@ -40,21 +43,19 @@ const line_spacing = computed(() => store.line_spacing);
 // 引入描边开关和描边大小
 const stroke_switch = computed(() => store.stroke_switch);
 const stroke_size = computed(() => store.stroke_size);
+const text_rotation = computed(() => store.text_rotation);
+
+// 获取当前字体的字体系列名
+const getCurrentFontFamily = () => {
+    const currentFont = store.bubblesfonts.find(font => font.url === bubblesfontstyle.value);
+    return currentFont?.fontFamily || 'ZitijiaAiZaoZiJianKe'; // 默认使用阿里妈妈东方大楷
+};
 
 const loadFont = () => {
-    if (bubblesfontstyle.value) {
-        const font = new FontFace('CustomFont', `url(${bubblesfontstyle.value})`);
-        font.load().then((loadedFont) => {
-            (document.fonts as any).add(loadedFont);
-            drawTextCanvas();
-            drawShadowCanvas();
-        }).catch((error) => {
-            console.error('字体加载失败', error);
-        });
-    } else {
-        drawTextCanvas();
-        drawShadowCanvas();
-    }
+    // 使用分片字体加载，只需要确保 CSS 已加载
+    // 分片字体会按需自动加载
+    drawTextCanvas();
+    drawShadowCanvas();
 };
 
 const drawBubbleCanvas = () => {
@@ -142,12 +143,10 @@ const drawShadowCanvas = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // 如果阴影开关关闭，直接返回
+    ctx.clearRect(0, 0, canvas.width, canvas.height);    // 如果阴影开关关闭，直接返回
     if (!shadow_switch.value) return;
 
-    ctx.font = `bold ${font_size.value}px 'CustomFont', sans-serif`;
+    ctx.font = `bold ${font_size.value}px '${getCurrentFontFamily()}', sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
     ctx.lineJoin = 'round'; // 改善描边效果
@@ -157,6 +156,12 @@ const drawShadowCanvas = () => {
     const totalHeight = lines.length * font_size.value * line_spacing.value;
     const baseX = canvas.width / 2 + (text_positionx.value * 10 || 0);
     const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2 + (text_positiony.value * 10 || 0);
+    
+    // 应用旋转变换
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.rotate(text_rotation.value * (Math.PI / 180));
+    ctx.translate(-baseX, -baseY);
 
     // 定义多个阴影层次
     const shadowLayers = [
@@ -206,6 +211,9 @@ const drawShadowCanvas = () => {
             }
         });
     }
+
+    // 恢复画布状态
+    ctx.restore();
 };
 
 const drawTextCanvas = () => {
@@ -213,11 +221,9 @@ const drawTextCanvas = () => {
 
     const canvas = textCanvas.value;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return;    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    ctx.font = `bold ${font_size.value}px 'CustomFont', sans-serif`;
+    ctx.font = `bold ${font_size.value}px '${getCurrentFontFamily()}', sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
     ctx.lineJoin = 'round'; // 改善描边效果
@@ -227,6 +233,12 @@ const drawTextCanvas = () => {
     const totalHeight = lines.length * font_size.value * line_spacing.value;
     const baseX = canvas.width / 2 + (text_positionx.value * 10 || 0);
     const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2  + (text_positiony.value * 10 || 0);
+
+    // 应用旋转变换
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.rotate(text_rotation.value * (Math.PI / 180));
+    ctx.translate(-baseX, -baseY);
 
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
@@ -258,6 +270,9 @@ const drawTextCanvas = () => {
             ctx.fillText(line, x, y);
         }
     }
+    
+    // 恢复画布状态
+    ctx.restore();
 };
 
 const exportAsImage = () => {
@@ -299,15 +314,15 @@ watch(
     shadow_positiony,
     bubbles_shadow_color,
     stroke_switch,
-    stroke_size
+    stroke_size,
+    text_rotation, // 添加对旋转角度的监听
+    bubblesfontstyle // 添加对字体样式的监听
   ],
   () => {
     drawTextCanvas();
     drawShadowCanvas(); // 确保在相关属性变化时重新绘制阴影画布
   }
 );
-
-watch(bubblesfontstyle, loadFont);
 
 onMounted(() => {
     loadFont();

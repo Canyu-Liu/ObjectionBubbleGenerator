@@ -32,14 +32,30 @@ export const store = reactive({
   shadow_positiony: 5, // 将默认投影的 y 轴偏移增加到 5
   //文字位置
   text_positionx: 0,
-  text_positiony: 0,
-  // 字体列表
+  text_positiony: 0,  // 字体列表
   bubblesfonts: [
-    { id: 1, name: '阿里妈妈东方大楷', url: import.meta.env.BASE_URL +'fonts/AlimamaDongFangDaKai-Regular.ttf' },
-    { id: 2, name: '阿里妈妈刀隶体', url: import.meta.env.BASE_URL +'fonts/AlimamaDaoLiTi.ttf' },
-    { id: 3, name: '字体家Ai造字剑客', url: import.meta.env.BASE_URL +'fonts/ZitijiaAiZaoZiJianKe.ttf' },
+    { 
+      id: 1, 
+      name: '字体家Ai造字剑客', 
+      url: import.meta.env.BASE_URL +'fonts/ZitijiaAiZaoZiJianKe.ttf',
+      fontFamily: 'ZitijiaAiZaoZiJianKe' // 分片字体系列名
+    },
+    { 
+      id: 2, 
+      name: '阿里妈妈东方大楷', 
+      url: import.meta.env.BASE_URL +'fonts/AlimamaDongFangDaKai-Regular.ttf',
+      fontFamily: 'AlimamaDongFangDaKai' // 分片字体系列名
+    },
+    { 
+      id: 3, 
+      name: '阿里妈妈刀隶体', 
+      url: import.meta.env.BASE_URL +'fonts/AlimamaDaoLiTi.ttf',
+      fontFamily: 'AlimamaDaoLiTi' // 如果有分片版本的话
+    }
   ],
   font_size: 500, // 默认字体大小
   // 新增文字间距属性
   letter_spacing: 0, // 默认文字间距为 0
+   // 新增文字旋转属性
+  text_rotation: 0, // 默认文字旋转角度为 0
 });
