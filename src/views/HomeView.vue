@@ -1,6 +1,7 @@
 <script setup>
 import DesignImage from '@/components/DesignImage.vue';
 import DesignSetting from '@/components/DesignSetting.vue';
+import LayerPanel from '@/components/LayerPanel.vue';
 import MoreApp from '@/components/MoreApp.vue';
 </script>
 
@@ -11,6 +12,7 @@ import MoreApp from '@/components/MoreApp.vue';
     </el-col>
     <el-col :xs="24" :sm="24" :md="12" :lg="12" :xl="12">
       <DesignSetting />
+      <LayerPanel />
       <MoreApp class="Objection-Card"/>
     </el-col>
   </el-row>

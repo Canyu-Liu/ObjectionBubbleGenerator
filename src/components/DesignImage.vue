@@ -5,6 +5,7 @@
                 <canvas ref="bubbleCanvas" class="bubble-canvas"></canvas>
                 <canvas ref="shadowCanvas" class="shadow-canvas"></canvas>
                 <canvas ref="textCanvas" class="text-canvas"></canvas>
+                <canvas ref="imageCanvas" class="image-canvas"></canvas>
                 <canvas ref="interactionCanvas" class="interaction-canvas" 
                         @mousedown="handleMouseDown"
                         @mousemove="handleMouseMove"
@@ -30,6 +31,7 @@ const emit = defineEmits<{
 const bubbleCanvas = ref<HTMLCanvasElement | null>(null);
 const shadowCanvas = ref<HTMLCanvasElement | null>(null);
 const textCanvas = ref<HTMLCanvasElement | null>(null);
+const imageCanvas = ref<HTMLCanvasElement | null>(null);
 const interactionCanvas = ref<HTMLCanvasElement | null>(null);
 
 const bubbles_text = computed(() => store.bubbles_text);
@@ -51,6 +53,10 @@ const stroke_switch = computed(() => store.stroke_switch);
 const stroke_size = computed(() => store.stroke_size);
 const text_rotation = computed(() => store.text_rotation);
 
+// 图片相关的响应式数据
+const imported_images = computed(() => store.imported_images);
+const selected_element = computed(() => store.selected_element);
+
 // 交互状态管理
 interface TransformHandle {
     type: 'move' | 'resize' | 'rotate';
@@ -60,15 +66,25 @@ interface TransformHandle {
     size: number;
 }
 
+interface ElementBounds {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation?: number;
+    elementType: 'text' | 'image';
+    elementId: string;
+}
+
 const isInteracting = ref(false);
 const currentHandle = ref<TransformHandle | null>(null);
 const lastMousePos = ref({ x: 0, y: 0 });
-const textBounds = ref({ x: 0, y: 0, width: 0, height: 0 });
+const currentElementBounds = ref<ElementBounds | null>(null);
 const showTransformBox = ref(false);
 
 // 获取文字边界框
-const getTextBounds = () => {
-    if (!textCanvas.value) return { x: 0, y: 0, width: 0, height: 0 };
+const getTextBounds = (): ElementBounds => {
+    if (!textCanvas.value) return { x: 0, y: 0, width: 0, height: 0, elementType: 'text', elementId: 'text' };
     
     const canvas = textCanvas.value;
     const text = bubbles_text.value || '';
@@ -77,7 +93,7 @@ const getTextBounds = () => {
     // 创建临时canvas来测量文字尺寸
     const tempCanvas = document.createElement('canvas');
     const tempCtx = tempCanvas.getContext('2d');
-    if (!tempCtx) return { x: 0, y: 0, width: 0, height: 0 };
+    if (!tempCtx) return { x: 0, y: 0, width: 0, height: 0, elementType: 'text', elementId: 'text' };
     
     const fontFamily = getCurrentFontFamily();
     tempCtx.font = `bold ${font_size.value}px '${fontFamily}', sans-serif`;
@@ -100,8 +116,44 @@ const getTextBounds = () => {
         x: centerX - maxWidth / 2,
         y: centerY - totalHeight / 2,
         width: maxWidth,
-        height: totalHeight
+        height: totalHeight,
+        rotation: text_rotation.value,
+        elementType: 'text',
+        elementId: 'text'
     };
+};
+
+// 获取图片边界框
+const getImageBounds = (imageId: string): ElementBounds | null => {
+    const image = imported_images.value.find(img => img.id === imageId);
+    if (!image || !imageCanvas.value) return null;
+    
+    const canvas = imageCanvas.value;
+    const centerX = canvas.width / 2 + (image.x || 0);
+    const centerY = canvas.height / 2 + (image.y || 0);
+    
+    return {
+        x: centerX - (image.width * image.scaleX) / 2,
+        y: centerY - (image.height * image.scaleY) / 2,
+        width: image.width * image.scaleX,
+        height: image.height * image.scaleY,
+        rotation: image.rotation || 0,
+        elementType: 'image',
+        elementId: imageId
+    };
+};
+
+// 获取当前选中元素的边界框
+const getCurrentElementBounds = (): ElementBounds | null => {
+    if (!selected_element.value) return null;
+    
+    if (selected_element.value === 'text') {
+        const text = bubbles_text.value?.trim();
+        if (!text) return null;
+        return getTextBounds();
+    } else {
+        return getImageBounds(selected_element.value);
+    }
 };
 
 // 绘制变换控制框
@@ -114,8 +166,10 @@ const drawTransformBox = () => {
     
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     
-    const bounds = getTextBounds();
-    textBounds.value = bounds;
+    const bounds = getCurrentElementBounds();
+    if (!bounds) return;
+    
+    currentElementBounds.value = bounds;
     
     // 计算旋转中心
     const centerX = bounds.x + bounds.width / 2;
@@ -126,7 +180,7 @@ const drawTransformBox = () => {
     
     // 应用旋转变换
     ctx.translate(centerX, centerY);
-    ctx.rotate(text_rotation.value * (Math.PI / 180));
+    ctx.rotate((bounds.rotation || 0) * (Math.PI / 180));
     ctx.translate(-centerX, -centerY);
     
     // 设置样式
@@ -258,11 +312,13 @@ const rotatePoint = (x: number, y: number, centerX: number, centerY: number, ang
 
 // 检测鼠标是否在控制点上
 const getHandleAtPos = (mousePos: { x: number, y: number }): TransformHandle | null => {
-    const bounds = textBounds.value;
+    const bounds = currentElementBounds.value;
+    if (!bounds) return null;
+    
     const handleSize = 8;
     const centerX = bounds.x + bounds.width / 2;
     const centerY = bounds.y + bounds.height / 2;
-    const rotationAngle = text_rotation.value * (Math.PI / 180);
+    const rotationAngle = (bounds.rotation || 0) * (Math.PI / 180);
     
     const handles = [
         { type: 'resize' as const, corner: 'tl' as const, x: bounds.x - 10, y: bounds.y - 10, size: handleSize },
@@ -283,7 +339,7 @@ const getHandleAtPos = (mousePos: { x: number, y: number }): TransformHandle | n
         }
     }
     
-    // 检查是否在文字区域内（用于移动）
+    // 检查是否在元素区域内（用于移动）
     const inverseRotatedMouse = rotatePoint(mousePos.x, mousePos.y, centerX, centerY, -rotationAngle);
     
     if (inverseRotatedMouse.x >= bounds.x - 10 && inverseRotatedMouse.x <= bounds.x + bounds.width + 10 &&
@@ -294,39 +350,91 @@ const getHandleAtPos = (mousePos: { x: number, y: number }): TransformHandle | n
     return null;
 };
 
+// 检测鼠标点击的元素
+const getElementAtPos = (mousePos: { x: number, y: number }): string | null => {
+    // 检查图片
+    for (const image of imported_images.value) {
+        const bounds = getImageBounds(image.id);
+        if (!bounds) continue;
+        
+        const centerX = bounds.x + bounds.width / 2;
+        const centerY = bounds.y + bounds.height / 2;
+        const rotationAngle = (bounds.rotation || 0) * (Math.PI / 180);
+        
+        // 将鼠标位置逆向旋转
+        const inverseRotatedMouse = rotatePoint(mousePos.x, mousePos.y, centerX, centerY, -rotationAngle);
+        
+        if (inverseRotatedMouse.x >= bounds.x && inverseRotatedMouse.x <= bounds.x + bounds.width &&
+            inverseRotatedMouse.y >= bounds.y && inverseRotatedMouse.y <= bounds.y + bounds.height) {
+            return image.id;
+        }
+    }
+    
+    // 检查文字
+    const text = bubbles_text.value?.trim();
+    if (text) {
+        const bounds = getTextBounds();
+        const centerX = bounds.x + bounds.width / 2;
+        const centerY = bounds.y + bounds.height / 2;
+        const rotationAngle = (bounds.rotation || 0) * (Math.PI / 180);
+        
+        const inverseRotatedMouse = rotatePoint(mousePos.x, mousePos.y, centerX, centerY, -rotationAngle);
+        
+        if (inverseRotatedMouse.x >= bounds.x && inverseRotatedMouse.x <= bounds.x + bounds.width &&
+            inverseRotatedMouse.y >= bounds.y && inverseRotatedMouse.y <= bounds.y + bounds.height) {
+            return 'text';
+        }
+    }
+    
+    return null;
+};
+
 // 鼠标事件处理
 const handleMouseDown = (event: MouseEvent) => {
     const mousePos = getMousePos(event);
-    const handle = getHandleAtPos(mousePos);
     
-    if (handle) {
-        isInteracting.value = true;
-        currentHandle.value = handle;
-        lastMousePos.value = mousePos;
-        
-        // 设置鼠标样式
-        if (interactionCanvas.value) {
-            if (handle.type === 'move') {
-                interactionCanvas.value.style.cursor = 'move';
-            } else if (handle.type === 'resize') {
-                // 根据角设置不同的缩放光标
-                switch (handle.corner) {
-                    case 'tl':
-                    case 'br':
-                        interactionCanvas.value.style.cursor = 'nw-resize';
-                        break;
-                    case 'tr':
-                    case 'bl':
-                        interactionCanvas.value.style.cursor = 'ne-resize';
-                        break;
+    // 如果当前有选中的元素，先检查控制点
+    if (selected_element.value) {
+        const handle = getHandleAtPos(mousePos);
+        if (handle) {
+            isInteracting.value = true;
+            currentHandle.value = handle;
+            lastMousePos.value = mousePos;
+            
+            // 设置鼠标样式
+            if (interactionCanvas.value) {
+                if (handle.type === 'move') {
+                    interactionCanvas.value.style.cursor = 'move';
+                } else if (handle.type === 'resize') {
+                    // 根据角设置不同的缩放光标
+                    switch (handle.corner) {
+                        case 'tl':
+                        case 'br':
+                            interactionCanvas.value.style.cursor = 'nw-resize';
+                            break;
+                        case 'tr':
+                        case 'bl':
+                            interactionCanvas.value.style.cursor = 'ne-resize';
+                            break;
+                    }
+                } else if (handle.type === 'rotate') {
+                    interactionCanvas.value.style.cursor = 'crosshair';
                 }
-            } else if (handle.type === 'rotate') {
-                interactionCanvas.value.style.cursor = 'crosshair';
             }
+            return;
         }
+    }
+    
+    // 检查是否点击了其他元素
+    const clickedElement = getElementAtPos(mousePos);
+    if (clickedElement) {
+        store.setSelectedElement(clickedElement);
+        showTransformBox.value = true;
+        drawTransformBox();
     } else {
-        // 点击空白区域，显示/隐藏变换框
-        showTransformBox.value = !showTransformBox.value;
+        // 点击空白区域，取消选择
+        store.setSelectedElement(null);
+        showTransformBox.value = false;
         drawTransformBox();
     }
 };
@@ -334,17 +442,27 @@ const handleMouseDown = (event: MouseEvent) => {
 const handleMouseMove = (event: MouseEvent) => {
     const mousePos = getMousePos(event);
     
-    if (isInteracting.value && currentHandle.value) {
+    if (isInteracting.value && currentHandle.value && currentElementBounds.value) {
         const deltaX = mousePos.x - lastMousePos.value.x;
         const deltaY = mousePos.y - lastMousePos.value.y;
+        const bounds = currentElementBounds.value;
         
         if (currentHandle.value.type === 'move') {
-            // 移动文字
-            store.text_positionx += deltaX / 10;
-            store.text_positiony += deltaY / 10;
+            // 移动元素
+            if (bounds.elementType === 'text') {
+                store.text_positionx += deltaX / 10;
+                store.text_positiony += deltaY / 10;
+            } else {
+                const image = imported_images.value.find(img => img.id === bounds.elementId);
+                if (image) {
+                    store.updateImageTransform(image.id, {
+                        x: (image.x || 0) + deltaX,
+                        y: (image.y || 0) + deltaY
+                    });
+                }
+            }
         } else if (currentHandle.value.type === 'resize') {
-            // 缩放文字 - 基于到中心点的距离变化
-            const bounds = textBounds.value;
+            // 缩放元素 - 基于到中心点的距离变化
             const centerX = bounds.x + bounds.width / 2;
             const centerY = bounds.y + bounds.height / 2;
             
@@ -361,12 +479,24 @@ const handleMouseMove = (event: MouseEvent) => {
             // 计算缩放比例：距离增加表示放大，距离减少表示缩小
             if (lastDistance > 0) {
                 const scaleFactor = currentDistance / lastDistance;
-                const newSize = Math.max(10, Math.min(1000, font_size.value * scaleFactor));
-                store.font_size = newSize;
+                
+                if (bounds.elementType === 'text') {
+                    const newSize = Math.max(10, Math.min(1000, font_size.value * scaleFactor));
+                    store.font_size = newSize;
+                } else {
+                    const image = imported_images.value.find(img => img.id === bounds.elementId);
+                    if (image) {
+                        const newScaleX = Math.max(0.1, Math.min(5, image.scaleX * scaleFactor));
+                        const newScaleY = Math.max(0.1, Math.min(5, image.scaleY * scaleFactor));
+                        store.updateImageTransform(image.id, {
+                            scaleX: newScaleX,
+                            scaleY: newScaleY
+                        });
+                    }
+                }
             }
         } else if (currentHandle.value.type === 'rotate') {
-            // 旋转文字
-            const bounds = textBounds.value;
+            // 旋转元素
             const centerX = bounds.x + bounds.width / 2;
             const centerY = bounds.y + bounds.height / 2;
             
@@ -381,19 +511,37 @@ const handleMouseMove = (event: MouseEvent) => {
                 deltaAngle += 360;
             }
             
-            // 累加角度变化，不限制范围，让computed setter处理范围限制
-            let newRotation = store.text_rotation + deltaAngle;
-            
-            // 将角度标准化到-180到180范围内
-            while (newRotation > 180) {
-                newRotation -= 360;
+            if (bounds.elementType === 'text') {
+                // 累加角度变化，不限制范围，让computed setter处理范围限制
+                let newRotation = store.text_rotation + deltaAngle;
+                
+                // 将角度标准化到-180到180范围内
+                while (newRotation > 180) {
+                    newRotation -= 360;
+                }
+                while (newRotation < -180) {
+                    newRotation += 360;
+                }
+                
+                store.text_rotation = newRotation;
+            } else {
+                const image = imported_images.value.find(img => img.id === bounds.elementId);
+                if (image) {
+                    let newRotation = (image.rotation || 0) + deltaAngle;
+                    
+                    // 将角度标准化到-180到180范围内
+                    while (newRotation > 180) {
+                        newRotation -= 360;
+                    }
+                    while (newRotation < -180) {
+                        newRotation += 360;
+                    }
+                    
+                    store.updateImageTransform(image.id, {
+                        rotation: newRotation
+                    });
+                }
             }
-            while (newRotation < -180) {
-                newRotation += 360;
-            }
-            
-            store.text_rotation = newRotation;
-            console.log('新旋转角度:', newRotation);
         }
         
         lastMousePos.value = mousePos;
@@ -458,7 +606,7 @@ const debounceRedraw = () => {
     }
     redrawTimer = setTimeout(async () => {
         try {
-            // 如果没有文字内容，清空画布并返回
+            // 如果没有文字内容，清空文字相关画布
             const text = bubbles_text.value?.trim();
             if (!text) {
                 if (textCanvas.value) {
@@ -473,17 +621,21 @@ const debounceRedraw = () => {
                         ctx.clearRect(0, 0, shadowCanvas.value.width, shadowCanvas.value.height);
                     }
                 }
-                return;
+            } else {
+                // 在绘制前尝试确保当前字体对要绘制的文本已加载（对分片字体有效）
+                const fontFamily = getCurrentFontFamily();
+                await ensureFontLoadedForText(fontFamily, text);
+
+                // 执行文字绘制
+                await drawTextCanvas();
+                await drawShadowCanvas();
             }
             
-            // 在绘制前尝试确保当前字体对要绘制的文本已加载（对分片字体有效）
-            const fontFamily = getCurrentFontFamily();
-            await ensureFontLoadedForText(fontFamily, text);
-
-            // 执行绘制
-            await drawTextCanvas();
-            await drawShadowCanvas();
-            drawTransformBox(); // 重新绘制变换框
+            // 绘制图片
+            drawImageCanvas();
+            
+            // 重新绘制变换框
+            drawTransformBox();
         } catch (error) {
             console.warn('绘制时出错:', error);
         } finally {
@@ -527,6 +679,7 @@ const drawBubbleCanvas = () => {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(bgImg, 0, 0);
 
+            // 同步所有画布的尺寸
             if (shadowCanvas.value) {
                 shadowCanvas.value.width = canvas.width;
                 shadowCanvas.value.height = canvas.height;
@@ -540,6 +693,13 @@ const drawBubbleCanvas = () => {
                 textCanvas.value.style.width = '100%';
                 textCanvas.value.style.height = 'auto';
                 drawTextCanvas();
+            }
+            if (imageCanvas.value) {
+                imageCanvas.value.width = canvas.width;
+                imageCanvas.value.height = canvas.height;
+                imageCanvas.value.style.width = '100%';
+                imageCanvas.value.style.height = 'auto';
+                drawImageCanvas();
             }
             if (interactionCanvas.value) {
                 interactionCanvas.value.width = canvas.width;
@@ -592,6 +752,52 @@ const drawStrokeTextWithSpacing = (
     characters.forEach((char) => {
         ctx.strokeText(char, currentX, y);
         currentX += ctx.measureText(char).width + letterSpacing;
+    });
+};
+
+// 绘制图片画布
+const drawImageCanvas = () => {
+    if (!imageCanvas.value) return;
+
+    const canvas = imageCanvas.value;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 按图层顺序绘制所有导入的图片
+    const sortedImages = store.getImagesByZIndex();
+    
+    sortedImages.forEach(imageData => {
+        if (!imageData.url) return;
+
+        const img = new Image();
+        img.onload = () => {
+            ctx.save();
+
+            // 计算图片在画布上的位置
+            const centerX = canvas.width / 2 + (imageData.x || 0);
+            const centerY = canvas.height / 2 + (imageData.y || 0);
+            const width = imageData.width * (imageData.scaleX || 1);
+            const height = imageData.height * (imageData.scaleY || 1);
+
+            // 应用变换
+            ctx.translate(centerX, centerY);
+            ctx.rotate((imageData.rotation || 0) * (Math.PI / 180));
+            ctx.translate(-centerX, -centerY);
+
+            // 绘制图片
+            ctx.drawImage(
+                img,
+                centerX - width / 2,
+                centerY - height / 2,
+                width,
+                height
+            );
+
+            ctx.restore();
+        };
+        img.src = imageData.url;
     });
 };
 
@@ -746,8 +952,8 @@ const drawTextCanvas = () => {
     return Promise.resolve();
 };
 
-const exportAsImage = () => {
-    if (!bubbleCanvas.value || !textCanvas.value || !shadowCanvas.value) return;
+const exportAsImage = async () => {
+    if (!bubbleCanvas.value || !textCanvas.value || !shadowCanvas.value || !imageCanvas.value) return;
 
     const exportCanvas = document.createElement('canvas');
     exportCanvas.width = bubbleCanvas.value.width;
@@ -755,10 +961,62 @@ const exportAsImage = () => {
     const ctx = exportCanvas.getContext('2d');
     if (!ctx) return;
 
+    // 绘制背景气泡
     ctx.drawImage(bubbleCanvas.value, 0, 0);
-    ctx.drawImage(shadowCanvas.value, 0, 0);
-    ctx.drawImage(textCanvas.value, 0, 0);
 
+    // 收集所有图层元素
+    const allLayers = [];
+    
+    // 添加图片图层
+    const sortedImages = store.getImagesByZIndex();
+    sortedImages.forEach(image => {
+        allLayers.push({
+            type: 'image',
+            zIndex: image.zIndex,
+            data: image
+        });
+    });
+    
+    // 添加文字图层组（使用固定的高zIndex值确保它们排列在一起）
+    const textContent = bubbles_text.value?.trim();
+    if (textContent) {
+        const textMinZIndex = store.getTextMinZIndex();
+        
+        // 文字阴影图层
+        if (shadow_switch.value) {
+            allLayers.push({
+                type: 'shadow',
+                zIndex: textMinZIndex, // 100
+                data: null
+            });
+        }
+        
+        // 文字图层（包含描边）
+        allLayers.push({
+            type: 'text',
+            zIndex: textMinZIndex + 2, // 102
+            data: null
+        });
+    }
+    
+    // 按zIndex排序
+    allLayers.sort((a, b) => a.zIndex - b.zIndex);
+    
+    // 依次绘制每个图层
+    for (const layer of allLayers) {
+        if (layer.type === 'shadow') {
+            // 绘制文字阴影
+            ctx.drawImage(shadowCanvas.value, 0, 0);
+        } else if (layer.type === 'text') {
+            // 绘制文字
+            ctx.drawImage(textCanvas.value, 0, 0);
+        } else if (layer.type === 'image' && layer.data) {
+            // 绘制单个图片
+            await drawSingleImageToCanvas(ctx, layer.data, exportCanvas.width, exportCanvas.height);
+        }
+    }
+
+    // 下载图片
     const link = document.createElement('a');
     link.href = exportCanvas.toDataURL('image/png');
     link.download = 'design.png';
@@ -768,9 +1026,46 @@ const exportAsImage = () => {
     emit('export-complete');
 };
 
+// 辅助函数：将单个图片绘制到指定canvas
+const drawSingleImageToCanvas = (ctx: CanvasRenderingContext2D, imageData: any, canvasWidth: number, canvasHeight: number): Promise<void> => {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            ctx.save();
+
+            const centerX = canvasWidth / 2 + (imageData.x || 0);
+            const centerY = canvasHeight / 2 + (imageData.y || 0);
+            const width = imageData.width * (imageData.scaleX || 1);
+            const height = imageData.height * (imageData.scaleY || 1);
+
+            ctx.translate(centerX, centerY);
+            ctx.rotate((imageData.rotation || 0) * (Math.PI / 180));
+            ctx.translate(-centerX, -centerY);
+
+            ctx.drawImage(
+                img,
+                centerX - width / 2,
+                centerY - height / 2,
+                width,
+                height
+            );
+
+            ctx.restore();
+            resolve();
+        };
+        img.onerror = () => {
+            console.warn('图片加载失败:', imageData.url);
+            resolve();
+        };
+        img.src = imageData.url;
+    });
+};
+
 defineExpose({ exportAsImage });
 
 watch(bubbles_style, drawBubbleCanvas);
+
+// 监听文字相关变化
 watch(
   [
     bubbles_text,
@@ -794,16 +1089,21 @@ watch(
   }
 );
 
-// 监听文字内容变化，自动显示变换框
-watch(bubbles_text, (newText) => {
-    if (newText && newText.trim()) {
+// 监听图片变化
+watch(imported_images, () => {
+    drawImageCanvas();
+    drawTransformBox();
+}, { deep: true });
+
+// 监听选中元素变化
+watch(selected_element, (newElement) => {
+    if (newElement) {
         showTransformBox.value = true;
-        // 延迟绘制变换框，等待文字绘制完成
         setTimeout(() => {
-            if (showTransformBox.value) { // 确保在延迟期间没有被关闭
+            if (showTransformBox.value) {
                 drawTransformBox();
             }
-        }, 200);
+        }, 100);
     } else {
         showTransformBox.value = false;
         if (interactionCanvas.value) {
@@ -811,6 +1111,16 @@ watch(bubbles_text, (newText) => {
             if (ctx) {
                 ctx.clearRect(0, 0, interactionCanvas.value.width, interactionCanvas.value.height);
             }
+        }
+    }
+});
+
+// 监听文字内容变化，自动选中文字
+watch(bubbles_text, (newText) => {
+    if (newText && newText.trim()) {
+        // 如果有文字内容且没有选中元素，自动选中文字
+        if (!selected_element.value) {
+            store.setSelectedElement('text');
         }
     }
 });
@@ -841,6 +1151,12 @@ onMounted(() => {
 }
 
 .text-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.image-canvas {
     position: absolute;
     top: 0;
     left: 0;

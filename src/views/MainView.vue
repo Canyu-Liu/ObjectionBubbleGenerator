@@ -7,11 +7,13 @@ import DesignImage from '@/components/DesignImage.vue';
 import ExportDialog from '@/components/ExportDialog.vue'; // 导入 ExportDialog 组件
 import AboutDialog from '@/components/AboutDialog.vue'; // 导入 AboutDialog 组件
 import FontImportDialog from '@/components/FontImportDialog.vue'; // 导入 FontImportDialog 组件
+import ImageImportDialog from '@/components/ImageImportDialog.vue'; // 导入 ImageImportDialog 组件
 import { store } from '@/stores/index.js';
 import { addFontToDocument } from '@/utils/fontUtils.js';
 
 const aboutVisible = ref(false); // 控制 AboutDialog 可见性的变量
 const fontImportVisible = ref(false); // 控制 FontImportDialog 可见性的变量
+const imageImportVisible = ref(false); // 控制 ImageImportDialog 可见性的变量
 
 const openAboutDialog = () => {
   aboutVisible.value = true; // 显示 AboutDialog
@@ -19,6 +21,10 @@ const openAboutDialog = () => {
 
 const openFontImportDialog = () => {
   fontImportVisible.value = true; // 显示 FontImportDialog
+};
+
+const openImageImportDialog = () => {
+  imageImportVisible.value = true; // 显示 ImageImportDialog
 };
 
 const designImageRef = ref();
@@ -76,6 +82,7 @@ onMounted(() => {
           @export="openExportDialog" 
           @about="openAboutDialog"
           @import-font="openFontImportDialog"
+          @import-image="openImageImportDialog"
         />
       </el-header>
       <el-main><HomeView /></el-main>
@@ -91,6 +98,7 @@ onMounted(() => {
     />
     <AboutDialog :visible="aboutVisible"  @close="aboutVisible = false" />
     <FontImportDialog :visible="fontImportVisible"  @close="fontImportVisible = false" />
+    <ImageImportDialog :visible="imageImportVisible" @close="imageImportVisible = false" />
   </div>
 </template>
 

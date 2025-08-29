@@ -12,6 +12,9 @@
             <el-button type="success" @click="$emit('import-font')" :icon="Upload">导入字体</el-button>
         </el-menu-item>
         <el-menu-item index="3"> 
+            <el-button type="warning" @click="$emit('import-image')" :icon="Picture">导入图片</el-button>
+        </el-menu-item>
+        <el-menu-item index="4"> 
             <el-button type="primary" @click="$emit('export')">导出</el-button>
         </el-menu-item>
     </el-menu>
@@ -19,7 +22,7 @@
 
 <script lang="ts" setup>
 import { ref,onMounted } from 'vue'
-import { Upload } from '@element-plus/icons-vue'
+import { Upload, Picture } from '@element-plus/icons-vue'
 import { store } from '@/stores/index.js'
 import '@/assets/AlimamaDongFangDaKai-font.css'; // 导入阿里妈妈东方大楷分片字体CSS
 
