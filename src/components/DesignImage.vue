@@ -56,6 +56,7 @@ const text_rotation = computed(() => store.text_rotation);
 // 图片相关的响应式数据
 const imported_images = computed(() => store.imported_images);
 const selected_element = computed(() => store.selected_element);
+const text_zIndex = computed(() => store.text_zIndex);
 
 // 交互状态管理
 interface TransformHandle {
@@ -81,6 +82,45 @@ const currentHandle = ref<TransformHandle | null>(null);
 const lastMousePos = ref({ x: 0, y: 0 });
 const currentElementBounds = ref<ElementBounds | null>(null);
 const showTransformBox = ref(false);
+
+// 更新Canvas图层的CSS z-index以反映正确的显示顺序
+const updateCanvasZIndex = () => {
+    if (!shadowCanvas.value || !textCanvas.value || !imageCanvas.value || !interactionCanvas.value) return;
+
+    // 获取统一排序的图层
+    const allElements = store.getAllElementsSortedByZIndex();
+    
+    // 重置所有Canvas的z-index
+    shadowCanvas.value.style.zIndex = '';
+    textCanvas.value.style.zIndex = '';
+    imageCanvas.value.style.zIndex = '';
+    
+    // 基础z-index，确保在bubble之上，interaction之下
+    let baseZIndex = 1;
+    let maxZIndex = baseZIndex;
+    
+    // 遍历所有元素，设置对应Canvas的z-index
+    allElements.forEach((element, index) => {
+        const zIndex = baseZIndex + index * 10; // 使用10的倍数，为文字组合留出空间
+        
+        if (element.type === 'text') {
+            // 文字相关的Canvas作为一个整体
+            // 阴影层在最底层，文字层在最顶层
+            if (shadow_switch.value) {
+                shadowCanvas.value.style.zIndex = zIndex.toString(); // 阴影层
+            }
+            textCanvas.value.style.zIndex = (zIndex + 1).toString(); // 文字层在阴影之上
+            maxZIndex = Math.max(maxZIndex, zIndex + 1);
+        } else if (element.type === 'image') {
+            // 图片Canvas
+            imageCanvas.value.style.zIndex = zIndex.toString();
+            maxZIndex = Math.max(maxZIndex, zIndex);
+        }
+    });
+    
+    // 确保交互画布始终在最顶层
+    interactionCanvas.value.style.zIndex = (maxZIndex + 10).toString();
+};
 
 // 获取文字边界框
 const getTextBounds = (): ElementBounds => {
@@ -634,6 +674,9 @@ const debounceRedraw = () => {
             // 绘制图片
             drawImageCanvas();
             
+            // 更新Canvas图层的z-index
+            updateCanvasZIndex();
+            
             // 重新绘制变换框
             drawTransformBox();
         } catch (error) {
@@ -708,6 +751,9 @@ const drawBubbleCanvas = () => {
                 interactionCanvas.value.style.height = 'auto';
                 drawTransformBox();
             }
+            
+            // 更新Canvas图层的z-index
+            updateCanvasZIndex();
         };
         bgImg.src = bubbles_style.value;
     }
@@ -964,55 +1010,28 @@ const exportAsImage = async () => {
     // 绘制背景气泡
     ctx.drawImage(bubbleCanvas.value, 0, 0);
 
-    // 收集所有图层元素
-    const allLayers = [];
-    
-    // 添加图片图层
-    const sortedImages = store.getImagesByZIndex();
-    sortedImages.forEach(image => {
-        allLayers.push({
-            type: 'image',
-            zIndex: image.zIndex,
-            data: image
-        });
-    });
-    
-    // 添加文字图层组（使用固定的高zIndex值确保它们排列在一起）
-    const textContent = bubbles_text.value?.trim();
-    if (textContent) {
-        const textMinZIndex = store.getTextMinZIndex();
-        
-        // 文字阴影图层
-        if (shadow_switch.value) {
-            allLayers.push({
-                type: 'shadow',
-                zIndex: textMinZIndex, // 100
-                data: null
-            });
-        }
-        
-        // 文字图层（包含描边）
-        allLayers.push({
-            type: 'text',
-            zIndex: textMinZIndex + 2, // 102
-            data: null
-        });
-    }
-    
-    // 按zIndex排序
-    allLayers.sort((a, b) => a.zIndex - b.zIndex);
+    // 获取统一排序的图层
+    const allElements = store.getAllElementsSortedByZIndex();
     
     // 依次绘制每个图层
-    for (const layer of allLayers) {
-        if (layer.type === 'shadow') {
-            // 绘制文字阴影
-            ctx.drawImage(shadowCanvas.value, 0, 0);
-        } else if (layer.type === 'text') {
-            // 绘制文字
-            ctx.drawImage(textCanvas.value, 0, 0);
-        } else if (layer.type === 'image' && layer.data) {
-            // 绘制单个图片
-            await drawSingleImageToCanvas(ctx, layer.data, exportCanvas.width, exportCanvas.height);
+    for (const element of allElements) {
+        if (element.type === 'text') {
+            // 绘制文字相关图层
+            const textContent = bubbles_text.value?.trim();
+            if (textContent) {
+                // 先绘制阴影（如果启用）
+                if (shadow_switch.value) {
+                    ctx.drawImage(shadowCanvas.value, 0, 0);
+                }
+                // 然后绘制文字（包含描边）
+                ctx.drawImage(textCanvas.value, 0, 0);
+            }
+        } else if (element.type === 'image') {
+            // 绘制图片
+            const imageData = imported_images.value.find(img => img.id === element.id);
+            if (imageData) {
+                await drawSingleImageToCanvas(ctx, imageData, exportCanvas.width, exportCanvas.height);
+            }
         }
     }
 
@@ -1082,7 +1101,8 @@ watch(
     stroke_switch,
     stroke_size,
     text_rotation, // 添加对旋转角度的监听
-    bubblesfontstyle // 添加对字体样式的监听
+    bubblesfontstyle, // 添加对字体样式的监听
+    text_zIndex // 添加对文字图层zIndex的监听
   ],
   () => {
     debounceRedraw(); // 使用防抖重绘
@@ -1092,6 +1112,7 @@ watch(
 // 监听图片变化
 watch(imported_images, () => {
     drawImageCanvas();
+    updateCanvasZIndex();
     drawTransformBox();
 }, { deep: true });
 
@@ -1166,7 +1187,6 @@ onMounted(() => {
     position: absolute;
     top: 0;
     left: 0;
-    z-index: 10;
     pointer-events: auto;
 }
 </style>

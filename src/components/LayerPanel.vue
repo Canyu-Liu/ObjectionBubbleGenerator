@@ -13,38 +13,36 @@
     </div>
     
     <div v-show="isExpanded" class="panel-content">
-      <!-- 文字图层（固定） -->
-      <div v-if="hasText" class="layer-group text-layers">
-        <div class="group-title">文字图层组 (固定图层 100-102)</div>
+      <!-- 统一的图层列表，按zIndex从高到低排列 -->
+      <div class="layer-group unified-layers">
+        <div class="group-title">图层列表 (可调整顺序)</div>
         <div 
-          class="layer-item fixed-layer"
-          :class="{ active: selected_element === 'text' }"
-          @click="selectElement('text')"
-        >
-          <div class="layer-info">
-            <el-icon class="layer-icon"><EditPen /></el-icon>
-            <span class="layer-name">异议文字</span>
-            <span class="layer-index">阴影+描边+文字</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- 图片图层 -->
-      <div v-if="sortedImages.length > 0" class="layer-group image-layers">
-        <div class="group-title">图片图层 (可调整顺序)</div>
-        <div 
-          v-for="image in sortedImages" 
-          :key="image.id"
+          v-for="element in sortedElements" 
+          :key="element.id"
           class="layer-item"
-          :class="{ active: selected_element === image.id }"
-          @click="selectElement(image.id)"
+          :class="{ 
+            active: selected_element === element.id,
+            'text-layer': element.type === 'text'
+          }"
+          @click="selectElement(element.id)"
         >
           <div class="layer-info">
-            <img :src="image.url" alt="图层预览" class="layer-thumbnail" />
+            <!-- 图标 -->
+            <el-icon v-if="element.type === 'text'" class="layer-icon text-icon">
+              <EditPen />
+            </el-icon>
+            <img 
+              v-else 
+              :src="element.thumbnail" 
+              alt="图层预览" 
+              class="layer-thumbnail" 
+            />
+            
             <div class="layer-details">
-              <span class="layer-name">{{ image.name }}</span>
-              <span class="layer-index">图层 {{ image.zIndex }}</span>
-              <span class="layer-position">{{ getLayerPosition(image.zIndex) }}</span>
+              <span class="layer-name">{{ element.name }}</span>
+              <span class="layer-index">图层 {{ element.zIndex }}</span>
+              <span v-if="element.type === 'text'" class="layer-type">文字图层</span>
+              <span v-else class="layer-type">图片图层</span>
             </div>
           </div>
           
@@ -54,8 +52,8 @@
                 <el-button 
                   size="small" 
                   :icon="Top"
-                  @click.stop="moveLayer(image.id, 'top')"
-                  :disabled="isTopLayer(image)"
+                  @click.stop="moveLayer(element.id, element.type, 'top')"
+                  :disabled="isTopLayer(element)"
                 />
               </el-tooltip>
               
@@ -63,8 +61,8 @@
                 <el-button 
                   size="small" 
                   :icon="ArrowUp"
-                  @click.stop="moveLayer(image.id, 'up')"
-                  :disabled="!canMoveUp(image)"
+                  @click.stop="moveLayer(element.id, element.type, 'up')"
+                  :disabled="!canMoveUp(element)"
                 />
               </el-tooltip>
               
@@ -72,8 +70,8 @@
                 <el-button 
                   size="small" 
                   :icon="ArrowDown"
-                  @click.stop="moveLayer(image.id, 'down')"
-                  :disabled="!canMoveDown(image)"
+                  @click.stop="moveLayer(element.id, element.type, 'down')"
+                  :disabled="!canMoveDown(element)"
                 />
               </el-tooltip>
               
@@ -81,18 +79,19 @@
                 <el-button 
                   size="small" 
                   :icon="Bottom"
-                  @click.stop="moveLayer(image.id, 'bottom')"
-                  :disabled="isBottomLayer(image)"
+                  @click.stop="moveLayer(element.id, element.type, 'bottom')"
+                  :disabled="isBottomLayer(element)"
                 />
               </el-tooltip>
             </el-button-group>
             
-            <el-tooltip content="删除图片">
+            <!-- 只有图片有删除按钮 -->
+            <el-tooltip v-if="element.type === 'image'" content="删除图片">
               <el-button 
                 type="danger" 
                 size="small" 
                 :icon="Delete"
-                @click.stop="deleteImage(image.id)"
+                @click.stop="deleteImage(element.id)"
               />
             </el-tooltip>
           </div>
@@ -131,8 +130,27 @@ const hasElements = computed(() => {
   return hasText.value || imported_images.value.length > 0;
 });
 
-const sortedImages = computed(() => {
-  return store.getImagesByZIndex().reverse(); // 反转以显示高层级在上
+// 获取统一排序的所有元素
+const sortedElements = computed(() => {
+  const allElements = store.getAllElementsSortedByZIndex();
+  
+  // 为每个元素添加必要的显示信息
+  return allElements.map(element => {
+    if (element.type === 'image') {
+      const imageData = imported_images.value.find(img => img.id === element.id);
+      return {
+        ...element,
+        thumbnail: imageData?.url || '',
+        name: imageData?.name || `图片 ${element.id}`
+      };
+    } else {
+      return {
+        ...element,
+        thumbnail: null,
+        name: '异议文字'
+      };
+    }
+  }).reverse(); // 反转以显示高层级在上
 });
 
 // 方法
@@ -144,18 +162,17 @@ const selectElement = (elementId: string) => {
   store.setSelectedElement(elementId);
 };
 
-const moveLayer = (imageId: string, direction: string) => {
-  console.log(`移动图层: ${imageId}, 方向: ${direction}`);
-  const image = imported_images.value.find(img => img.id === imageId);
-  console.log(`当前图层: ${image?.zIndex}, 文字图层范围: 100-102`);
+const moveLayer = (elementId: string, elementType: string, direction: string) => {
+  console.log(`移动图层: ${elementId} (${elementType}), 方向: ${direction}`);
   
-  store.moveImageLayer(imageId, direction);
+  if (elementType === 'image') {
+    store.moveImageLayer(elementId, direction);
+  } else if (elementType === 'text') {
+    // 对于文字图层，我们需要创建一个特殊的处理方法
+    store.moveTextLayer(direction);
+  }
   
-  const updatedImage = imported_images.value.find(img => img.id === imageId);
-  console.log(`移动后图层: ${updatedImage?.zIndex}`);
-  
-  const position = getLayerPosition(updatedImage?.zIndex || 0);
-  ElMessage.success(`图层已${getDirectionText(direction)} (图层${updatedImage?.zIndex} ${position})`);
+  ElMessage.success(`图层已${getDirectionText(direction)}`);
 };
 
 const getDirectionText = (direction: string): string => {
@@ -166,19 +183,6 @@ const getDirectionText = (direction: string): string => {
     'bottom': '移至底层'
   };
   return textMap[direction] || '调整';
-};
-
-const getLayerPosition = (zIndex: number): string => {
-  const textMinZIndex = store.getTextMinZIndex();
-  const textMaxZIndex = store.getTextMaxZIndex();
-  
-  if (zIndex < textMinZIndex) {
-    return '(文字下方)';
-  } else if (zIndex > textMaxZIndex) {
-    return '(文字上方)';
-  } else {
-    return '(文字层内)'; // 这种情况理论上不应该出现
-  }
 };
 
 const deleteImage = async (imageId: string) => {
@@ -201,39 +205,26 @@ const deleteImage = async (imageId: string) => {
 };
 
 // 图层移动判断
-const isTopLayer = (image: any): boolean => {
-  const allImageZIndexes = imported_images.value.map(img => img.zIndex || 0);
-  const maxZIndex = Math.max(...allImageZIndexes);
-  return image.zIndex === maxZIndex;
+const isTopLayer = (element: any): boolean => {
+  const allElements = sortedElements.value;
+  return allElements.length > 0 && allElements[0].id === element.id;
 };
 
-const isBottomLayer = (image: any): boolean => {
-  // 检查是否是所有图片中最底层的，包括可能在文字下方的图片
-  const allImageZIndexes = imported_images.value.map(img => img.zIndex || 0);
-  const minZIndex = Math.min(...allImageZIndexes);
-  return image.zIndex === minZIndex;
+const isBottomLayer = (element: any): boolean => {
+  const allElements = sortedElements.value;
+  return allElements.length > 0 && allElements[allElements.length - 1].id === element.id;
 };
 
-const canMoveUp = (image: any): boolean => {
-  const higherImages = imported_images.value.filter(img => 
-    img.id !== image.id && (img.zIndex || 0) > (image.zIndex || 0)
-  );
-  return higherImages.length > 0;
+const canMoveUp = (element: any): boolean => {
+  const allElements = sortedElements.value;
+  const currentIndex = allElements.findIndex(el => el.id === element.id);
+  return currentIndex > 0;
 };
 
-const canMoveDown = (image: any): boolean => {
-  // 如果只有一张图片，不能下移
-  if (imported_images.value.length <= 1) return false;
-  
-  // 检查是否有比当前图片更低的层级
-  const lowerImages = imported_images.value.filter(img => 
-    img.id !== image.id && (img.zIndex || 0) < (image.zIndex || 0)
-  );
-  
-  // 如果有更低层级的图片，可以下移
-  // 如果没有更低层级的图片，但当前图片在文字上方，也可以下移到文字下方
-  const textMaxZIndex = store.getTextMaxZIndex();
-  return lowerImages.length > 0 || (image.zIndex || 0) > textMaxZIndex;
+const canMoveDown = (element: any): boolean => {
+  const allElements = sortedElements.value;
+  const currentIndex = allElements.findIndex(el => el.id === element.id);
+  return currentIndex < allElements.length - 1;
 };
 </script>
 
@@ -306,17 +297,17 @@ const canMoveDown = (image: any): boolean => {
   border-left: 4px solid #67c23a;
 }
 
-.fixed-layer {
-  opacity: 0.8;
-  pointer-events: auto;
-}
-
-.fixed-layer:hover {
-  background: #fff7e6 !important;
-}
-
-.text-layers .layer-item.active {
+/* 文字图层的特殊样式 */
+.layer-item.text-layer {
   background: #fff7e6;
+}
+
+.layer-item.text-layer:hover {
+  background: #fff1dc;
+}
+
+.layer-item.text-layer.active {
+  background: #fff1dc;
   border-left: 4px solid #e6a23c;
 }
 
@@ -330,6 +321,11 @@ const canMoveDown = (image: any): boolean => {
 .layer-icon {
   margin-right: 8px;
   color: #909399;
+}
+
+.text-icon {
+  color: #e6a23c;
+  font-size: 16px;
 }
 
 .layer-thumbnail {
@@ -363,11 +359,15 @@ const canMoveDown = (image: any): boolean => {
   margin-top: 2px;
 }
 
-.layer-position {
+.layer-type {
   font-size: 10px;
-  color: #f56c6c;
+  color: #67c23a;
   margin-top: 1px;
   font-weight: 500;
+}
+
+.text-layer .layer-type {
+  color: #e6a23c;
 }
 
 .layer-controls {

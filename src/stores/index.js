@@ -14,6 +14,15 @@ export const store = reactive({
   ],
   //气泡文字
   bubbles_text: '',
+  
+  // 设置文字内容，如果是第一次设置且没有zIndex，自动分配
+  setBubbles_text(text) {
+    this.bubbles_text = text;
+    // 如果是第一次输入文字且还没有设置文字zIndex
+    if (text && text.trim() && this.text_zIndex === undefined) {
+      this.text_zIndex = this.getNextImageZIndex();
+    }
+  },
   //气泡文字的字体样式 
   bubblesfontstyle: 'AlimamaDongFangDaKai', 
   //气泡文字的颜色
@@ -32,7 +41,9 @@ export const store = reactive({
   shadow_positiony: 5, // 将默认投影的 y 轴偏移增加到 5
   //文字位置
   text_positionx: 0,
-  text_positiony: 0,  // 字体列表
+  text_positiony: 0,
+  // 文字图层的zIndex
+  text_zIndex: 50, // 默认在中间位置  // 字体列表
   // 字体列表 - 改为使用字体系列名，因为这些是分片字体
   bubblesfonts: [
     { 
@@ -189,105 +200,158 @@ export const store = reactive({
   
   // 图层管理方法
   getNextImageZIndex() {
-    // 图片图层可以从任意位置开始，新图片默认在最上层
-    const existingImageZIndexes = this.imported_images.map(img => img.zIndex || 0);
-    const textMaxZIndex = this.getTextMaxZIndex();
-    
-    if (existingImageZIndexes.length === 0) {
-      // 如果没有图片，新图片放在文字之上
-      return textMaxZIndex + 1; // 103
+    // 新图片默认在最上层
+    const allZIndexes = this.getAllZIndexes();
+    return allZIndexes.length > 0 ? Math.max(...allZIndexes) + 1 : 1;
+  },
+  
+  // 获取所有图层的zIndex（包括文字和图片）
+  getAllZIndexes() {
+    const imageZIndexes = this.imported_images.map(img => img.zIndex || 0);
+    const textZIndexes = this.getTextZIndexes();
+    return [...imageZIndexes, ...textZIndexes];
+  },
+  
+  // 获取文字图层的zIndex数组
+  getTextZIndexes() {
+    // 文字相关图层：阴影、描边、文字
+    // 现在使用动态计算，而不是固定值
+    if (!this.bubbles_text || !this.bubbles_text.trim()) {
+      return [];
     }
     
-    const maxImageZIndex = Math.max(...existingImageZIndexes);
-    return Math.max(maxImageZIndex + 1, textMaxZIndex + 1);
+    // 如果没有设置文字的zIndex，使用默认值
+    if (this.text_zIndex === undefined) {
+      this.text_zIndex = 50; // 默认在中间位置
+    }
+    
+    const baseZIndex = this.text_zIndex;
+    const zIndexes = [];
+    
+    // 阴影图层（如果启用）
+    if (this.shadow_switch) {
+      zIndexes.push(baseZIndex - 1);
+    }
+    
+    // 文字图层（包含描边）
+    zIndexes.push(baseZIndex);
+    
+    return zIndexes;
   },
   
   // 获取文字图层的最大zIndex
   getTextMaxZIndex() {
-    // 文字相关图层：阴影(100), 描边(101), 文字(102)
-    // 使用固定的高数值确保文字图层相对稳定
-    return 102;
+    const textZIndexes = this.getTextZIndexes();
+    return textZIndexes.length > 0 ? Math.max(...textZIndexes) : 0;
   },
   
   // 获取文字图层的最小zIndex 
   getTextMinZIndex() {
-    return 100;
+    const textZIndexes = this.getTextZIndexes();
+    return textZIndexes.length > 0 ? Math.min(...textZIndexes) : 0;
   },
   
   moveImageLayer(imageId, direction) {
     const image = this.imported_images.find(img => img.id === imageId);
     if (!image) return;
     
-    const currentZIndex = image.zIndex;
-    const textMinZIndex = this.getTextMinZIndex();
-    const textMaxZIndex = this.getTextMaxZIndex();
+    const allElements = this.getAllElementsSortedByZIndex();
+    const currentIndex = allElements.findIndex(el => 
+      el.type === 'image' && el.id === imageId
+    );
+    
+    if (currentIndex === -1) return;
+    
+    let targetIndex = currentIndex;
     
     if (direction === 'up') {
-      // 向上移动图层（增加zIndex）
-      const higherImages = this.imported_images
-        .filter(img => img.id !== imageId && img.zIndex > currentZIndex)
-        .sort((a, b) => a.zIndex - b.zIndex);
-      
-      if (higherImages.length > 0) {
-        const targetZIndex = higherImages[0].zIndex;
-        higherImages[0].zIndex = currentZIndex;
-        image.zIndex = targetZIndex;
-      }
+      targetIndex = Math.min(currentIndex + 1, allElements.length - 1);
     } else if (direction === 'down') {
-      // 向下移动图层（减少zIndex）
-      const lowerImages = this.imported_images
-        .filter(img => img.id !== imageId && img.zIndex < currentZIndex)
-        .sort((a, b) => b.zIndex - a.zIndex);
-      
-      if (lowerImages.length > 0) {
-        const targetZIndex = lowerImages[0].zIndex;
-        
-        // 如果当前图片在文字上方，且下一个图片在文字层范围内，跳过文字图层
-        if (currentZIndex > textMaxZIndex && targetZIndex >= textMinZIndex && targetZIndex <= textMaxZIndex) {
-          // 跳过文字图层，移动到文字下方的最高图层
-          const belowTextImages = this.imported_images
-            .filter(img => img.id !== imageId && img.zIndex < textMinZIndex)
-            .sort((a, b) => b.zIndex - a.zIndex);
-          
-          if (belowTextImages.length > 0) {
-            // 与文字下方的最高层图片交换位置
-            const newTargetZIndex = belowTextImages[0].zIndex;
-            belowTextImages[0].zIndex = currentZIndex;
-            image.zIndex = newTargetZIndex;
-          } else {
-            // 如果文字下方没有图片，直接移动到文字下方
-            image.zIndex = textMinZIndex - 1; // 99，在文字下方
-          }
-        } else {
-          // 正常交换位置
-          lowerImages[0].zIndex = currentZIndex;
-          image.zIndex = targetZIndex;
-        }
-      } else {
-        // 如果没有更低的图片层，且当前在文字上方，移动到文字下方
-        if (currentZIndex > textMaxZIndex) {
-          image.zIndex = textMinZIndex - 1; // 99，在文字下方
-        }
-        // 如果当前已经在最下层，不做任何操作
-      }
+      targetIndex = Math.max(currentIndex - 1, 0);
     } else if (direction === 'top') {
-      // 移动到最顶层
-      const allZIndexes = this.imported_images.map(img => img.zIndex);
-      const maxZIndex = Math.max(...allZIndexes, textMaxZIndex);
-      image.zIndex = maxZIndex + 1;
+      targetIndex = allElements.length - 1;
     } else if (direction === 'bottom') {
-      // 移动到最底层（文字下方）
-      const allImages = this.imported_images.filter(img => img.id !== imageId);
-      if (allImages.length > 0) {
-        // 找到所有层级中的最小值，包括文字层
-        const allZIndexes = [...allImages.map(img => img.zIndex), textMinZIndex];
-        const minZIndex = Math.min(...allZIndexes);
-        image.zIndex = minZIndex - 1; // 移动到比最小值更低的位置
-      } else {
-        // 如果没有其他图片，移动到文字下方
-        image.zIndex = textMinZIndex - 1; // 99，在文字下方
-      }
+      targetIndex = 0;
     }
+    
+    if (targetIndex === currentIndex) return;
+    
+    // 重新分配所有元素的zIndex
+    this.reorderElements(allElements, currentIndex, targetIndex);
+  },
+  
+  // 移动文字图层
+  moveTextLayer(direction) {
+    const allElements = this.getAllElementsSortedByZIndex();
+    const currentIndex = allElements.findIndex(el => el.type === 'text');
+    
+    if (currentIndex === -1) return;
+    
+    let targetIndex = currentIndex;
+    
+    if (direction === 'up') {
+      targetIndex = Math.min(currentIndex + 1, allElements.length - 1);
+    } else if (direction === 'down') {
+      targetIndex = Math.max(currentIndex - 1, 0);
+    } else if (direction === 'top') {
+      targetIndex = allElements.length - 1;
+    } else if (direction === 'bottom') {
+      targetIndex = 0;
+    }
+    
+    if (targetIndex === currentIndex) return;
+    
+    // 重新分配所有元素的zIndex
+    this.reorderElements(allElements, currentIndex, targetIndex);
+  },
+  
+  // 重新排列所有元素的zIndex
+  reorderElements(allElements, fromIndex, toIndex) {
+    // 移动元素到新位置
+    const [movedElement] = allElements.splice(fromIndex, 1);
+    allElements.splice(toIndex, 0, movedElement);
+    
+    // 重新分配zIndex，确保连续且无冲突
+    allElements.forEach((element, index) => {
+      const newZIndex = index + 1; // 从1开始
+      
+      if (element.type === 'image') {
+        const image = this.imported_images.find(img => img.id === element.id);
+        if (image) {
+          image.zIndex = newZIndex;
+        }
+      } else if (element.type === 'text') {
+        this.text_zIndex = newZIndex;
+      }
+    });
+  },
+  
+  // 获取所有元素按zIndex排序（包括文字和图片）
+  getAllElementsSortedByZIndex() {
+    const elements = [];
+    
+    // 添加图片元素
+    this.imported_images.forEach(image => {
+      elements.push({
+        type: 'image',
+        id: image.id,
+        name: image.name || '图片',
+        zIndex: image.zIndex || 0
+      });
+    });
+    
+    // 添加文字元素（如果存在）
+    if (this.bubbles_text && this.bubbles_text.trim()) {
+      elements.push({
+        type: 'text',
+        id: 'text',
+        name: '异议文字',
+        zIndex: this.text_zIndex || 50
+      });
+    }
+    
+    // 按zIndex排序
+    return elements.sort((a, b) => a.zIndex - b.zIndex);
   },
   
   // 获取按图层顺序排序的图片
