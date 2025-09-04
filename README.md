@@ -6,8 +6,9 @@
 
 https://objection.yvfox.com/generate/
 
-## 关于内置字体
-仓库内没有包含字体文件，需要自行处理字体（字体分片后再放入public/fonts）
+## 关于内置字体与素材
+仓库内没有包含字体文件，需要自行处理字体（字体分片后再放入public/fonts）。
+素材清单位于public/materials.json。
 
 ## 部署
 
