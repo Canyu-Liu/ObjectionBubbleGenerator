@@ -293,22 +293,22 @@ const canMoveDown = (element: any): boolean => {
 }
 
 .layer-item.active {
-  background: #e1f3d8;
-  border-left: 4px solid #67c23a;
+  background: #bfe2ff;
+  border-left: 4px solid #56b3ff;
 }
 
 /* 文字图层的特殊样式 */
 .layer-item.text-layer {
-  background: #fff7e6;
+  background: #ffffff;
 }
 
 .layer-item.text-layer:hover {
-  background: #fff1dc;
+  background: #bfe2ff;
 }
 
 .layer-item.text-layer.active {
-  background: #fff1dc;
-  border-left: 4px solid #e6a23c;
+  background: #bfe2ff;
+  border-left: 4px solid #56b3ff;
 }
 
 .layer-info {
@@ -324,7 +324,7 @@ const canMoveDown = (element: any): boolean => {
 }
 
 .text-icon {
-  color: #e6a23c;
+  color: #56b3ff;
   font-size: 16px;
 }
 
@@ -361,13 +361,13 @@ const canMoveDown = (element: any): boolean => {
 
 .layer-type {
   font-size: 10px;
-  color: #67c23a;
+  color: #56b3ff;
   margin-top: 1px;
   font-weight: 500;
 }
 
 .text-layer .layer-type {
-  color: #e6a23c;
+  color: #56b3ff;
 }
 
 .layer-controls {

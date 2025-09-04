@@ -3,14 +3,15 @@ import { reactive } from 'vue';
 
 export const store = reactive({
   //气泡样式
-  bubbles_style: import.meta.env.BASE_URL +'bubbles.png',
+  bubbles_style: import.meta.env.BASE_URL +'bubbles.webp',
   setBubbles_style(url) {
     this.bubbles_style = url;
   },
   //气泡图片
   bubbles_images: [
-    { id: 1, name: '逆转裁判', url: import.meta.env.BASE_URL +'bubbles.png' },
-    { id: 2, name: '大逆转裁判', url: import.meta.env.BASE_URL +'bubbles2.png' },
+    { id: 1, name: '逆转裁判', url: import.meta.env.BASE_URL +'bubbles.webp' },
+    { id: 2, name: '大逆转裁判', url: import.meta.env.BASE_URL +'bubbles2.webp' },
+    { id: 3, name: '无', url: import.meta.env.BASE_URL +'bubbles3.webp' }
   ],
   //气泡文字
   bubbles_text: '',

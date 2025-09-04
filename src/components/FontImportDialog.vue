@@ -312,8 +312,7 @@ watch(() => props.visible, async (newVal) => {
 
 .popup-container {
     background: #fff;
-    width: 60%;
-    max-width: 600px;
+    width: 50%;
     border-radius: 8px;
     overflow: hidden;
     max-height: 90vh;
@@ -408,31 +407,45 @@ watch(() => props.visible, async (newVal) => {
 
 @media (max-width: 768px) {
     .popup-container {
-        width: 90%;
-        margin: 20px;
+        width: 80%;
     }
 }
 
-/* Element Plus 上传组件样式调整 */
+/* Element Plus 上传组件样式 */
+:deep(.el-upload) {
+    width: 100%;
+}
+
 :deep(.el-upload-dragger) {
     border: 2px dashed #d9d9d9;
     border-radius: 6px;
     width: 100%;
-    height: 120px;
+    height: 180px;
     text-align: center;
     position: relative;
     background-color: #fafafa;
-    transition: border-color 0.3s;
+    transition: all 0.3s;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    cursor: pointer;
 }
 
 :deep(.el-upload-dragger:hover) {
     border-color: #409eff;
+    background-color: #f5f7fa;
+}
+
+:deep(.el-upload-dragger.is-dragover) {
+    border-color: #409eff;
+    background-color: rgba(64, 158, 255, 0.06);
 }
 
 :deep(.el-icon--upload) {
-    font-size: 28px;
+    font-size: 67px;
     color: #c0c4cc;
-    margin: 20px 0 16px;
+    margin: 0 0 16px 0;
     line-height: 1;
 }
 
@@ -440,11 +453,18 @@ watch(() => props.visible, async (newVal) => {
     color: #606266;
     font-size: 14px;
     text-align: center;
+    line-height: 1.4;
+}
+
+:deep(.el-upload__text em) {
+    color: #409eff;
+    font-style: normal;
 }
 
 :deep(.el-upload__tip) {
     font-size: 12px;
     color: #909399;
     margin-top: 7px;
+    line-height: 1.4;
 }
 </style>

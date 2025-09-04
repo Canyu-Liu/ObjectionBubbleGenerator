@@ -34,3 +34,11 @@ coverage
 *.otf
 *.woff
 *.woff2
+
+#忽略public目录下除bubbles,bubbles2,favicon,logo以外的所有文件
+/public/*
+!/public/bubbles
+!/public/bubbles2
+!/public/favicon
+!/public/logo
+!/public/materials.json

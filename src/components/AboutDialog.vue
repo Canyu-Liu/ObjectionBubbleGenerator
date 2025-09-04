@@ -10,9 +10,19 @@
                     <br>
                     <p>输入文字，然后导出。就这么简单，快去试试吧！</p>
                     <br>
+                    <h2>隐私声明</h2>
+                    <br>
+                    <p>您所导入的图片，字体，以及您在网页上输入的任何内容，都完全在您的本地浏览器处理，不会上传到服务器。</p>
+                    <br>
                     <h2>帮助与反馈</h2>
                     <br>
-                    <p>请查看此文档</p>
+                    <h3>导出没有反应？</h3>
+                    <p>请尝试使用其他浏览器，使用Edge或者Chrome，避免使用QQ微信的内置浏览器。</p>
+                    <br>
+                    <h3>拖动图片时画面闪烁？</h3>
+                    <p>为了减少Canvas的卡顿，图片在拖动时不是实时渲染的，属于正常现象。</p>
+                    <br>
+                    <p>帮助文档</p>
                     <p><el-link type="primary" class="github-link" href="https://objection.yvfox.com/help/">帮助|自动异议</el-link></p>
                     <p>或者在Github上创建Issues</p>
                     <br>

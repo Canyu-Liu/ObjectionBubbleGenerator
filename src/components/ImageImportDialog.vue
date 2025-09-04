@@ -1,58 +1,58 @@
 <template>
-  <el-dialog
-    v-model="dialogVisible"
-    title="导入图片"
-    width="400px"
-    :before-close="handleClose"
-    append-to-body
-  >
-    <div class="import-area">
-      <el-upload
-        ref="uploadRef"
-        class="upload-demo"
-        drag
-        action="#"
-        :auto-upload="false"
-        :show-file-list="false"
-        accept="image/*"
-        :on-change="handleFileChange"
-        :before-upload="() => false"
-      >
-        <el-icon class="el-icon--upload"><upload-filled /></el-icon>
-        <div class="el-upload__text">
-          将图片文件拖到此处，或<em>点击上传</em>
+  <transition name="fade">
+    <div class="popup-overlay" v-if="dialogVisible">
+      <el-card class="popup-container" shadow="hover">
+        <div class="popup-header">
+          <h1>导入图片</h1>
         </div>
-        <template #tip>
-          <div class="el-upload__tip">
-            支持 jpg/png/gif/bmp/webp 格式的图片文件
+        <div class="popup-content">
+          <div class="import-area">
+            <el-upload
+              ref="uploadRef"
+              class="upload-demo"
+              drag
+              action="#"
+              :auto-upload="false"
+              :show-file-list="false"
+              accept="image/*"
+              :on-change="handleFileChange"
+              :before-upload="() => false"
+            >
+              <el-icon class="el-icon--upload"><upload-filled /></el-icon>
+              <div class="el-upload__text">
+                将图片文件拖到此处，或<em>点击上传</em>
+              </div>
+              <template #tip>
+                <div class="el-upload__tip">
+                  支持 jpg/png/gif/bmp/webp 格式的图片文件，导入的图片仅当前会话可用，不会存入素材库。
+                </div>
+              </template>
+            </el-upload>
+            
+            <div v-if="previewImage" class="preview-section">
+              <div class="preview-title">预览：</div>
+              <img :src="previewImage" alt="预览图片" class="preview-image" />
+              <div class="image-info">
+                <p>文件名：{{ selectedFile?.name }}</p>
+                <p>大小：{{ formatFileSize(selectedFile?.size) }}</p>
+              </div>
+            </div>
           </div>
-        </template>
-      </el-upload>
-      
-      <div v-if="previewImage" class="preview-section">
-        <div class="preview-title">预览：</div>
-        <img :src="previewImage" alt="预览图片" class="preview-image" />
-        <div class="image-info">
-          <p>文件名：{{ selectedFile?.name }}</p>
-          <p>大小：{{ formatFileSize(selectedFile?.size) }}</p>
         </div>
-      </div>
+        <div class="popup-footer">
+          <el-button @click="handleClose">取消</el-button>
+          <el-button
+            type="primary"
+            @click="handleImport"
+            :disabled="!selectedFile"
+            :loading="importing"
+          >
+            {{ importing ? '导入中...' : '导入' }}
+          </el-button>
+        </div>
+      </el-card>
     </div>
-
-    <template #footer>
-      <span class="dialog-footer">
-        <el-button @click="handleClose">取消</el-button>
-        <el-button
-          type="primary"
-          @click="handleImport"
-          :disabled="!selectedFile"
-          :loading="importing"
-        >
-          {{ importing ? '导入中...' : '导入' }}
-        </el-button>
-      </span>
-    </template>
-  </el-dialog>
+  </transition>
 </template>
 
 <script lang="ts" setup>
@@ -73,10 +73,8 @@ const emit = defineEmits<{
 
 const dialogVisible = computed({
   get: () => props.visible,
-  set: (value) => {
-    if (!value) {
-      emit('close');
-    }
+  set: () => {
+    // 不再需要 setter，因为我们直接使用 props.visible
   }
 });
 
@@ -196,7 +194,7 @@ const handleClose = () => {
 };
 
 // 重置状态当对话框关闭时
-watch(dialogVisible, (newVal) => {
+watch(() => props.visible, (newVal) => {
   if (!newVal) {
     selectedFile.value = null;
     previewImage.value = '';
@@ -206,6 +204,65 @@ watch(dialogVisible, (newVal) => {
 </script>
 
 <style scoped>
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.popup-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+}
+
+.popup-container {
+  background: #fff;
+  width: 50%;
+  border-radius: 8px;
+  overflow: hidden;
+  max-height: 90vh;
+}
+
+.popup-header {
+  padding: 20px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #ebeef5;
+}
+
+.popup-header h1 {
+  color: black;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.popup-content {
+  padding: 16px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.popup-footer {
+  padding: 16px;
+  text-align: right;
+  border-top: 1px solid #ebeef5;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .import-area {
   padding: 20px 0;
 }
@@ -244,9 +301,9 @@ watch(dialogVisible, (newVal) => {
   margin: 4px 0;
 }
 
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
+@media (max-width: 768px) {
+  .popup-container {
+    width: 80%;
+  }
 }
 </style>
