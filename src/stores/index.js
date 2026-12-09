@@ -15,37 +15,28 @@ export const store = reactive({
   ],
   //气泡文字
   bubbles_text: '',
-  
-  // 设置文字内容，如果是第一次设置且没有zIndex，自动分配
-  setBubbles_text(text) {
-    this.bubbles_text = text;
-    // 如果是第一次输入文字且还没有设置文字zIndex
-    if (text && text.trim() && this.text_zIndex === undefined) {
-      this.text_zIndex = this.getNextImageZIndex();
-    }
-  },
   //气泡文字的字体样式 
   bubblesfontstyle: 'AlimamaDongFangDaKai', 
   //气泡文字的颜色
   bubbles_text_color: 'rgb(251, 0, 2)',
   //描边开关
   stroke_switch: true, // 描边开关，默认开启
-  stroke_size: 10, // 描边大小，默认值为25
+  stroke_size: 10, // 描边大小
   //文字阴影开关
   shadow_switch: true, // 投影开关，默认开启
   //行间距
-  line_spacing: 1, // 行间距，默认值为1.2
+  line_spacing: 1, // 行间距
   //文字阴影颜色
   bubbles_shadow_color: 'rgb(125, 10, 11)', // 投影颜色
   //文字阴影位置
-  shadow_positionx: 5, // 将默认投影的 x 轴偏移增加到 5
-  shadow_positiony: 5, // 将默认投影的 y 轴偏移增加到 5
+  shadow_positionx: 5, // 默认投影的 x 轴偏移
+  shadow_positiony: 5, // 默认投影的 y 轴偏移
   //文字位置
   text_positionx: 0,
   text_positiony: 0,
   // 文字图层的zIndex
-  text_zIndex: 50, // 默认在中间位置  // 字体列表
-  // 字体列表 - 改为使用字体系列名，因为这些是分片字体
+  text_zIndex: 50, // 默认在中间位置
+  // 字体列表 - 使用字体系列名，因为这些是分片字体
   bubblesfonts: [
     { 
       id: 1, 
@@ -67,40 +58,43 @@ export const store = reactive({
     }
   ],
   font_size: 500, // 默认字体大小
-  // 新增文字间距属性
-  letter_spacing: 0, // 默认文字间距为 0
-   // 新增文字旋转属性
-  text_rotation: 0, // 默认文字旋转角度为 0
+  // 文字间距属性
+  letter_spacing: 0,
+  // 文字旋转属性
+  text_rotation: 0,
   
   // 图片相关状态
   imported_images: [], // 存储导入的图片
   selected_element: null, // 当前选中的元素 ('text' 或图片ID)
-  next_image_id: 1, // 下一个图片ID
   
   // 自定义字体管理
   customFonts: [], // 存储用户导入的自定义字体
   
-  // 添加自定义字体
+  // 添加自定义字体（只增量写入新字体，避免每次全量重写 IndexedDB）
   async addCustomFont(fontData) {
     this.customFonts.push(fontData);
-    await this.saveCustomFontsToStorage();
+    await this.saveCustomFontsToStorage([fontData]);
   },
   
-  // 删除自定义字体
+  // 删除自定义字体（同时删除 IndexedDB 中的数据）
   async removeCustomFont(fontId) {
     this.customFonts = this.customFonts.filter(font => font.id !== fontId);
-    await this.saveCustomFontsToStorage();
+    try {
+      const { fontStorage } = await import('@/utils/fontStorage.js');
+      await fontStorage.deleteFont(fontId);
+    } catch (error) {
+      console.warn('删除字体存储数据失败:', error);
+    }
+    this.saveFontMeta();
   },
   
-  // 保存自定义字体到存储（使用 IndexedDB）
-  async saveCustomFontsToStorage() {
+  // 保存自定义字体到 IndexedDB（可指定子集，默认全量）
+  async saveCustomFontsToStorage(fonts = this.customFonts) {
     try {
       const { fontStorage } = await import('@/utils/fontStorage.js');
       
-      // 保存每个字体到 IndexedDB
-      for (const font of this.customFonts) {
-        // 创建一个纯净的字体数据对象，确保可以被 IndexedDB 存储
-        const cleanFontData = {
+      for (const font of fonts) {
+        await fontStorage.saveFont({
           id: font.id,
           name: font.name,
           url: font.url,
@@ -108,24 +102,25 @@ export const store = reactive({
           isCustom: font.isCustom,
           fileSize: font.fileSize || 0,
           importDate: font.importDate || new Date().toISOString()
-        };
-        
-        await fontStorage.saveFont(cleanFontData);
+        });
       }
       
-      // 在 localStorage 中只保存字体的元数据（不包含字体文件数据）
-      const fontMeta = this.customFonts.map(font => ({
-        id: font.id,
-        name: font.name,
-        fontFamily: font.fontFamily,
-        isCustom: font.isCustom
-      }));
-      
-      localStorage.setItem('objection-custom-fonts-meta', JSON.stringify(fontMeta));
+      this.saveFontMeta();
     } catch (error) {
       console.error('保存自定义字体失败:', error);
-      throw new Error('保存字体失败: ' + error.message);
+      throw new Error('保存字体失败: ' + error.message, { cause: error });
     }
+  },
+  
+  // 在 localStorage 中只保存字体的元数据（不包含字体文件数据）
+  saveFontMeta() {
+    const fontMeta = this.customFonts.map(font => ({
+      id: font.id,
+      name: font.name,
+      fontFamily: font.fontFamily,
+      isCustom: font.isCustom
+    }));
+    localStorage.setItem('objection-custom-fonts-meta', JSON.stringify(fontMeta));
   },
   
   // 从存储加载自定义字体
@@ -136,8 +131,6 @@ export const store = reactive({
       // 从 IndexedDB 加载完整的字体数据
       const storedFonts = await fontStorage.getAllFonts();
       this.customFonts = storedFonts || [];
-      
-      console.log(`从存储中加载了 ${this.customFonts.length} 个自定义字体`);
     } catch (error) {
       console.warn('加载自定义字体失败，尝试从 localStorage 恢复:', error);
       
@@ -145,7 +138,6 @@ export const store = reactive({
       try {
         const saved = localStorage.getItem('objection-custom-fonts-meta');
         if (saved) {
-          const fontMeta = JSON.parse(saved);
           console.warn('只能加载字体元数据，字体文件可能丢失。请重新导入字体。');
           // 清空，因为没有完整数据
           this.customFonts = [];
@@ -157,7 +149,7 @@ export const store = reactive({
     }
   },
   
-  // 删除指定字体的存储数据
+  // 删除指定字体的存储数据（保留给外部调用方；removeCustomFont 内部已处理）
   async removeCustomFontFromStorage(fontId) {
     try {
       const { fontStorage } = await import('@/utils/fontStorage.js');
@@ -177,7 +169,6 @@ export const store = reactive({
     // 为新图片分配图层级别（新图片默认在最上层）
     imageData.zIndex = this.getNextImageZIndex();
     this.imported_images.push(imageData);
-    this.next_image_id++;
   },
   
   removeImportedImage(imageId) {
@@ -206,50 +197,18 @@ export const store = reactive({
     return allZIndexes.length > 0 ? Math.max(...allZIndexes) + 1 : 1;
   },
   
-  // 获取所有图层的zIndex（包括文字和图片）
+  // 获取所有图层的zIndex（图片各占一个层级，文字整体占一个层级）
   getAllZIndexes() {
     const imageZIndexes = this.imported_images.map(img => img.zIndex || 0);
-    const textZIndexes = this.getTextZIndexes();
-    return [...imageZIndexes, ...textZIndexes];
+    return [...imageZIndexes, ...this.getTextZIndexes()];
   },
   
-  // 获取文字图层的zIndex数组
+  // 文字图层（阴影+描边+文字）作为一个整体只占一个 zIndex，读取时无副作用
   getTextZIndexes() {
-    // 文字相关图层：阴影、描边、文字
-    // 现在使用动态计算，而不是固定值
     if (!this.bubbles_text || !this.bubbles_text.trim()) {
       return [];
     }
-    
-    // 如果没有设置文字的zIndex，使用默认值
-    if (this.text_zIndex === undefined) {
-      this.text_zIndex = 50; // 默认在中间位置
-    }
-    
-    const baseZIndex = this.text_zIndex;
-    const zIndexes = [];
-    
-    // 阴影图层（如果启用）
-    if (this.shadow_switch) {
-      zIndexes.push(baseZIndex - 1);
-    }
-    
-    // 文字图层（包含描边）
-    zIndexes.push(baseZIndex);
-    
-    return zIndexes;
-  },
-  
-  // 获取文字图层的最大zIndex
-  getTextMaxZIndex() {
-    const textZIndexes = this.getTextZIndexes();
-    return textZIndexes.length > 0 ? Math.max(...textZIndexes) : 0;
-  },
-  
-  // 获取文字图层的最小zIndex 
-  getTextMinZIndex() {
-    const textZIndexes = this.getTextZIndexes();
-    return textZIndexes.length > 0 ? Math.min(...textZIndexes) : 0;
+    return [this.text_zIndex ?? 50];
   },
   
   moveImageLayer(imageId, direction) {
@@ -347,7 +306,7 @@ export const store = reactive({
         type: 'text',
         id: 'text',
         name: '异议文字',
-        zIndex: this.text_zIndex || 50
+        zIndex: this.text_zIndex ?? 50
       });
     }
     

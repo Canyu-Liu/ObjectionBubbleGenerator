@@ -87,7 +87,7 @@ import { UploadFilled, Delete } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { store } from '@/stores/index.js';
 import { addFontToDocument, removeFontFromDocument, isFontLoaded } from '@/utils/fontUtils.js';
-import { checkFontSize, formatFileSize } from '@/utils/fontStorage.js';
+import { checkFileSizeLimit, formatFileSize } from '@/utils/fontStorage.js';
 
 // 定义 props
 const props = defineProps({
@@ -107,14 +107,17 @@ const fontName = ref('');
 const previewText = ref('异议！Objection！');
 const importing = ref(false);
 const fontDataUrl = ref('');
+// 预览字体使用带时间戳的唯一家族名，避免多次选择不同字体时互相覆盖
+const previewFamily = ref('');
+let previewFace = null;
 
 // 计算属性
 const customFonts = computed(() => store.customFonts);
 
 const previewStyle = computed(() => {
-    if (!fontDataUrl.value) return {};
+    if (!previewFamily.value) return {};
     return {
-        fontFamily: `CustomFontPreview, sans-serif`,
+        fontFamily: `${previewFamily.value}, sans-serif`,
         fontSize: '24px',
         fontWeight: 'bold',
         textAlign: 'center',
@@ -128,7 +131,7 @@ const previewStyle = computed(() => {
 // 处理字体文件选择
 const handleFontSelect = (file) => {
     // 检查文件大小
-    if (!checkFontSize(file.raw)) {
+    if (!checkFileSizeLimit(file.raw)) {
         ElMessage.error(`字体文件过大（${formatFileSize(file.raw.size)}），请选择小于 50MB 的字体文件`);
         return;
     }
@@ -148,15 +151,29 @@ const handleFontSelect = (file) => {
     reader.readAsDataURL(file.raw);
 };
 
+// 清理预览字体，避免残留 FontFace 累积
+const cleanupPreviewFont = () => {
+    if (previewFace) {
+        removeFontFromDocument(previewFace.family);
+        previewFace = null;
+    }
+    previewFamily.value = '';
+};
+
 // 加载字体用于预览
 const loadFontForPreview = () => {
     if (!fontDataUrl.value) return;
     
-    // 创建字体面
-    const fontFace = new FontFace('CustomFontPreview', `url(${fontDataUrl.value})`);
+    cleanupPreviewFont();
+    
+    // 创建字体面（唯一家族名）
+    const family = `CustomFontPreview_${Date.now()}`;
+    const fontFace = new FontFace(family, `url(${fontDataUrl.value})`);
     
     fontFace.load().then(async (loadedFont) => {
         await addFontToDocument(loadedFont);
+        previewFace = loadedFont;
+        previewFamily.value = family;
     }).catch((error) => {
         console.warn('字体预览加载失败:', error);
         ElMessage.warning('字体预览加载失败，但不影响导入');
@@ -206,6 +223,7 @@ const importFont = async () => {
         selectedFile.value = null;
         fontName.value = '';
         fontDataUrl.value = '';
+        cleanupPreviewFont();
         uploadRef.value?.clearFiles();
         
     } catch (error) {
@@ -258,6 +276,7 @@ const close = () => {
     fontName.value = '';
     fontDataUrl.value = '';
     importing.value = false;
+    cleanupPreviewFont();
     
     if (uploadRef.value) {
         uploadRef.value.clearFiles();

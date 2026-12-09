@@ -163,8 +163,6 @@ const selectElement = (elementId: string) => {
 };
 
 const moveLayer = (elementId: string, elementType: string, direction: string) => {
-  console.log(`移动图层: ${elementId} (${elementType}), 方向: ${direction}`);
-  
   if (elementType === 'image') {
     store.moveImageLayer(elementId, direction);
   } else if (elementType === 'text') {

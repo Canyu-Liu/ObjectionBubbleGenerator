@@ -9,8 +9,9 @@ export const addFontToDocument = async (fontFace) => {
         if (document.fonts && typeof document.fonts.add === 'function') {
             document.fonts.add(fontFace);
         } else {
-            // 备用方法：通过样式表添加字体
+            // 备用方法：通过样式表添加字体，用 data 属性标记以便精确移除
             const style = document.createElement('style');
+            style.dataset.fontFamily = fontFace.family;
             style.textContent = `
                 @font-face {
                     font-family: '${fontFace.family}';
@@ -36,10 +37,9 @@ export const removeFontFromDocument = (fontFamily) => {
             }
         }
         
-        // 同时移除可能通过样式表添加的字体
-        const styles = document.head.querySelectorAll('style');
-        styles.forEach(style => {
-            if (style.textContent && style.textContent.includes(`font-family: '${fontFamily}'`)) {
+        // 同时移除通过备用样式表添加的字体（按 data 属性精确匹配，避免误删其他样式）
+        document.head.querySelectorAll(`style[data-font-family]`).forEach(style => {
+            if (style.dataset.fontFamily === fontFamily) {
                 style.remove();
             }
         });

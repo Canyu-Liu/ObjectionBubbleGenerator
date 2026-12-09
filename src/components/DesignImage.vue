@@ -2,10 +2,7 @@
     <div class="image-editor">
         <div class="canvas-container">
             <div class="canvas-wrapper">
-                <canvas ref="bubbleCanvas" class="bubble-canvas"></canvas>
-                <canvas ref="shadowCanvas" class="shadow-canvas"></canvas>
-                <canvas ref="textCanvas" class="text-canvas"></canvas>
-                <canvas ref="imageCanvas" class="image-canvas"></canvas>
+                <canvas ref="sceneCanvas" class="scene-canvas"></canvas>
                 <canvas ref="interactionCanvas" class="interaction-canvas" 
                         @mousedown="handleMouseDown"
                         @mousemove="handleMouseMove"
@@ -19,19 +16,14 @@
 <script lang="ts" setup>
 import { ref, onMounted, watch, computed } from 'vue';
 import { store } from '@/stores/index.js';
-import '@/assets/AlimamaDongFangDaKai-font.css'; // 导入阿里妈妈东方大楷分片字体CSS
-import '@/assets/ZitijiaAiZaoZiJianKe-font.css'; // 导入新字体的分片CSS
-import '@/assets/AlimamaDaoLiTi-font.css'; // 阿里妈妈刀隶体
+import { POSITION_SCALE } from '@/utils/units.js';
 
 // 声明要触发的事件
 const emit = defineEmits<{
   (e: 'export-complete'): void;
 }>();
 
-const bubbleCanvas = ref<HTMLCanvasElement | null>(null);
-const shadowCanvas = ref<HTMLCanvasElement | null>(null);
-const textCanvas = ref<HTMLCanvasElement | null>(null);
-const imageCanvas = ref<HTMLCanvasElement | null>(null);
+const sceneCanvas = ref<HTMLCanvasElement | null>(null);
 const interactionCanvas = ref<HTMLCanvasElement | null>(null);
 
 const bubbles_text = computed(() => store.bubbles_text);
@@ -83,50 +75,374 @@ const lastMousePos = ref({ x: 0, y: 0 });
 const currentElementBounds = ref<ElementBounds | null>(null);
 const showTransformBox = ref(false);
 
-// 更新Canvas图层的CSS z-index以反映正确的显示顺序
-const updateCanvasZIndex = () => {
-    if (!shadowCanvas.value || !textCanvas.value || !imageCanvas.value || !interactionCanvas.value) return;
+// 旋转手柄的悬停光标
+const ROTATE_CURSOR = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'24\' height=\'24\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'currentColor\' stroke-width=\'2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\'/%3E%3Cpath d=\'m21 3-3 5h5\'/%3E%3C/svg%3E") 12 12, auto';
 
-    // 获取统一排序的图层
-    const allElements = store.getAllElementsSortedByZIndex();
-    
-    // 重置所有Canvas的z-index
-    shadowCanvas.value.style.zIndex = '';
-    textCanvas.value.style.zIndex = '';
-    imageCanvas.value.style.zIndex = '';
-    
-    // 基础z-index，确保在bubble之上，interaction之下
-    let baseZIndex = 1;
-    let maxZIndex = baseZIndex;
-    
-    // 遍历所有元素，设置对应Canvas的z-index
-    allElements.forEach((element, index) => {
-        const zIndex = baseZIndex + index * 10; // 使用10的倍数，为文字组合留出空间
-        
-        if (element.type === 'text') {
-            // 文字相关的Canvas作为一个整体
-            // 阴影层在最底层，文字层在最顶层
-            if (shadow_switch.value) {
-                shadowCanvas.value.style.zIndex = zIndex.toString(); // 阴影层
-            }
-            textCanvas.value.style.zIndex = (zIndex + 1).toString(); // 文字层在阴影之上
-            maxZIndex = Math.max(maxZIndex, zIndex + 1);
-        } else if (element.type === 'image') {
-            // 图片Canvas
-            imageCanvas.value.style.zIndex = zIndex.toString();
-            maxZIndex = Math.max(maxZIndex, zIndex);
-        }
-    });
-    
-    // 确保交互画布始终在最顶层
-    interactionCanvas.value.style.zIndex = (maxZIndex + 10).toString();
+// 气泡底图缺失时的默认画布尺寸，保证无素材时仍可调试
+const DEFAULT_CANVAS_SIZE = { width: 1000, height: 600 };
+
+// ---------- 图片解码缓存 ----------
+// 以 url 为 key 缓存已解码的 HTMLImageElement，避免每次重绘重新解码 base64 大图片
+const imageCache = new Map<string, Promise<HTMLImageElement>>();
+
+const loadCachedImage = (url: string): Promise<HTMLImageElement> => {
+    let promise = imageCache.get(url);
+    if (!promise) {
+        promise = new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => {
+                imageCache.delete(url);
+                reject(new Error(`图片加载失败: ${url}`));
+            };
+            img.src = url;
+        });
+        imageCache.set(url, promise);
+    }
+    return promise;
 };
+
+const bubbleImage = ref<HTMLImageElement | null>(null);
+
+const setCanvasSizes = () => {
+    const width = bubbleImage.value?.naturalWidth || DEFAULT_CANVAS_SIZE.width;
+    const height = bubbleImage.value?.naturalHeight || DEFAULT_CANVAS_SIZE.height;
+    [sceneCanvas.value, interactionCanvas.value].forEach(canvas => {
+        if (!canvas) return;
+        canvas.width = width;
+        canvas.height = height;
+        canvas.style.width = '100%';
+        canvas.style.height = 'auto';
+    });
+};
+
+// 加载气泡底图；加载失败时使用默认尺寸兜底
+const loadBubble = () => {
+    const url = bubbles_style.value;
+    bubbleImage.value = null;
+    if (!url) {
+        setCanvasSizes();
+        debounceRedraw();
+        return;
+    }
+    loadCachedImage(url).then(img => {
+        if (bubbles_style.value !== url) return; // 加载期间已切换样式
+        bubbleImage.value = img;
+        setCanvasSizes();
+        debounceRedraw();
+    }).catch(error => {
+        console.warn(error.message + '，使用默认画布尺寸');
+        setCanvasSizes();
+        debounceRedraw();
+    });
+};
+
+// 获取当前字体的字体系列名
+const getCurrentFontFamily = () => {
+    // 如果bubblesfontstyle直接是字体系列名，直接返回
+    if (typeof bubblesfontstyle.value === 'string' && !bubblesfontstyle.value.includes('/')) {
+        return bubblesfontstyle.value;
+    }
+    
+    // 从所有字体（内置+自定义）中查找当前选中的字体
+    const allFonts = store.getAllFonts();
+    const currentFont = allFonts.find(font => font.url === bubblesfontstyle.value);
+    return currentFont?.fontFamily || 'AlimamaDongFangDaKai'; // 默认使用阿里妈妈东方大楷
+};
+
+// 确保指定字体已为要绘制的文本加载完毕（用于分片字体按需加载后触发重绘）
+const ensureFontLoadedForText = async (fontFamily: string, text: string) => {
+    if (!text || !fontFamily) return;
+    try {
+        // 如果支持 FontFaceSet API，尝试加载包含当前文本的字体片段
+        if (document.fonts && typeof document.fonts.load === 'function') {
+            // load 的第二个参数可传要测试的字符/字符串，以便按需加载对应的分片
+            const size = Math.max(16, Math.floor(font_size.value));
+            const loadPromise = document.fonts.load(`bold ${size}px "${fontFamily}"`, text);
+            // 设置一个短超时（800ms）以避免阻塞渲染
+            await Promise.race([loadPromise, new Promise(resolve => setTimeout(resolve, 800))]);
+        }
+    } catch {
+        // 忽略字体加载错误，继续绘制（会使用回退字体）
+    }
+};
+
+// ---------- 统一场景绘制 ----------
+// 预览与导出共用同一条绘制路径：气泡底图 + 按图层顺序绘制图片/阴影/文字，
+// 从根上保证"所见即所得"。
+let drawToken = 0;
+
+const drawScene = async () => {
+    const canvas = sceneCanvas.value;
+    if (!canvas) return;
+    const token = ++drawToken;
+
+    const text = bubbles_text.value?.trim();
+    if (text) {
+        await ensureFontLoadedForText(getCurrentFontFamily(), text);
+    }
+
+    // 预加载本次要绘制的所有图片，确保绘制顺序完全由图层顺序决定
+    const imagesToDraw = store.getImagesByZIndex().filter(img => img.url);
+    const loaded = await Promise.allSettled(imagesToDraw.map(img => loadCachedImage(img.url)));
+    if (token !== drawToken) return; // 已有更新的重绘在进行，丢弃本次
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (bubbleImage.value) {
+        ctx.drawImage(bubbleImage.value, 0, 0);
+    }
+
+    for (const element of store.getAllElementsSortedByZIndex()) {
+        if (element.type === 'text') {
+            if (shadow_switch.value) {
+                drawShadowText(ctx);
+            }
+            drawText(ctx);
+        } else {
+            const index = imagesToDraw.findIndex(img => img.id === element.id);
+            if (index === -1) continue;
+            const result = loaded[index];
+            if (result.status !== 'fulfilled') {
+                console.warn('图片加载失败，已跳过绘制:', (result.reason as Error)?.message);
+                continue;
+            }
+            drawImageOnCanvas(ctx, result.value, imagesToDraw[index]);
+        }
+    }
+
+    drawTransformBox();
+};
+
+// 绘制防抖管理
+let redrawTimer: ReturnType<typeof setTimeout> | null = null;
+
+// 防抖重绘函数
+const debounceRedraw = () => {
+    if (redrawTimer) {
+        clearTimeout(redrawTimer);
+    }
+    redrawTimer = setTimeout(async () => {
+        redrawTimer = null;
+        try {
+            await drawScene();
+        } catch (error) {
+            console.warn('绘制时出错:', error);
+        }
+    }, 150);
+};
+
+const drawTextWithSpacing = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  letterSpacing: number
+) => {
+  const characters = text.split('');
+  
+  let currentX = x;
+
+  characters.forEach((char) => {
+    ctx.fillText(char, currentX, y);
+    currentX += ctx.measureText(char).width + letterSpacing;
+  });
+};
+
+// 辅助函数：计算总文本宽度
+const getTotalTextWidth = (ctx: CanvasRenderingContext2D, text: string, letterSpacing: number) => {
+  const characters = text.split('');
+  return characters.reduce(
+    (acc, char) => acc + ctx.measureText(char).width + letterSpacing,
+    -letterSpacing // 最后一个字符不需要额外的字间距
+  );
+};
+
+const drawStrokeTextWithSpacing = (
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    letterSpacing: number
+) => {
+    const characters = text.split('');
+    let currentX = x;
+
+    characters.forEach((char) => {
+        ctx.strokeText(char, currentX, y);
+        currentX += ctx.measureText(char).width + letterSpacing;
+    });
+};
+
+// 文字绘制的公共设置
+const setupTextContext = (ctx: CanvasRenderingContext2D) => {
+    const fontFamily = getCurrentFontFamily();
+    ctx.font = `bold ${font_size.value}px '${fontFamily}', sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
+    ctx.lineJoin = 'round'; // 改善描边效果
+};
+
+// 文字布局基准点
+const getTextLayout = () => {
+    const canvas = sceneCanvas.value!;
+    const text = bubbles_text.value || '';
+    const lines = text.split('\n');
+    const totalHeight = lines.length * font_size.value * line_spacing.value;
+    const baseX = canvas.width / 2 + (text_positionx.value * POSITION_SCALE || 0);
+    const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2 + (text_positiony.value * POSITION_SCALE || 0);
+    return { lines, baseX, baseY };
+};
+
+// 应用文字旋转变换
+const applyTextRotation = (ctx: CanvasRenderingContext2D, baseX: number, baseY: number) => {
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.rotate(text_rotation.value * (Math.PI / 180));
+    ctx.translate(-baseX, -baseY);
+};
+
+const drawShadowText = (ctx: CanvasRenderingContext2D) => {
+    if (!sceneCanvas.value) return;
+
+    setupTextContext(ctx);
+    const { lines, baseX, baseY } = getTextLayout();
+
+    // 应用旋转变换
+    applyTextRotation(ctx, baseX, baseY);
+
+    // 定义多个阴影层次
+    const shadowLayers = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(multiplier => ({
+        offsetX: shadow_positionx.value * multiplier,
+        offsetY: shadow_positiony.value * multiplier,
+        color: bubbles_shadow_color.value
+    }));
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const y = baseY + i * font_size.value * line_spacing.value;
+
+        shadowLayers.forEach(layer => {
+            // 绘制描边文字
+            if (stroke_switch.value) {
+                ctx.lineWidth = stroke_size.value * 3;
+                ctx.strokeStyle = bubbles_shadow_color.value; // 描边颜色保持不变
+                ctx.fillStyle = layer.color;
+
+                if (letter_spacing.value !== 0) {
+                    const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * POSITION_SCALE);
+                    const x = baseX + layer.offsetX - totalTextWidth / 2;
+                    drawStrokeTextWithSpacing(ctx, line, x, y + layer.offsetY, letter_spacing.value * POSITION_SCALE);
+                } else {
+                    const x = baseX + layer.offsetX;
+                    ctx.strokeText(line, x, y + layer.offsetY);
+                }
+            }
+
+            // 绘制填充文字
+            ctx.fillStyle = layer.color;
+            if (letter_spacing.value !== 0) {
+                const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * POSITION_SCALE);
+                const x = baseX + layer.offsetX - totalTextWidth / 2;
+                drawTextWithSpacing(ctx, line, x, y + layer.offsetY, letter_spacing.value * POSITION_SCALE);
+            } else {
+                const x = baseX + layer.offsetX;
+                ctx.fillText(line, x, y + layer.offsetY);
+            }
+        });
+    }
+
+    // 恢复画布状态
+    ctx.restore();
+};
+
+const drawText = (ctx: CanvasRenderingContext2D) => {
+    if (!sceneCanvas.value) return;
+
+    setupTextContext(ctx);
+    const { lines, baseX, baseY } = getTextLayout();
+
+    // 应用旋转变换
+    applyTextRotation(ctx, baseX, baseY);
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const y = baseY + i * font_size.value * line_spacing.value;
+
+        // 绘制描边文字
+        if (stroke_switch.value) {
+            ctx.lineWidth = stroke_size.value;
+            ctx.strokeStyle = bubbles_shadow_color.value; // 描边颜色保持不变
+
+            if (letter_spacing.value !== 0) {
+                const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * POSITION_SCALE);
+                const x = baseX - totalTextWidth / 2;
+                drawStrokeTextWithSpacing(ctx, line, x, y, letter_spacing.value * POSITION_SCALE);
+            } else {
+                const x = baseX;
+                ctx.strokeText(line, x, y);
+            }
+        }
+
+        // 绘制填充文字
+        ctx.fillStyle = bubbles_text_color.value;
+        if (letter_spacing.value !== 0) {
+            const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * POSITION_SCALE);
+            const x = baseX - totalTextWidth / 2;
+            drawTextWithSpacing(ctx, line, x, y, letter_spacing.value * POSITION_SCALE);
+        } else {
+            const x = baseX;
+            ctx.fillText(line, x, y);
+        }
+    }
+    
+    // 恢复画布状态
+    ctx.restore();
+};
+
+// 将已解码的图片按变换绘制到场景画布
+const drawImageOnCanvas = (
+    ctx: CanvasRenderingContext2D,
+    img: HTMLImageElement,
+    imageData: { x?: number; y?: number; width: number; height: number; scaleX?: number; scaleY?: number; rotation?: number }
+) => {
+    const canvas = sceneCanvas.value;
+    if (!canvas) return;
+
+    ctx.save();
+
+    // 计算图片在画布上的位置
+    const centerX = canvas.width / 2 + (imageData.x || 0);
+    const centerY = canvas.height / 2 + (imageData.y || 0);
+    const width = imageData.width * (imageData.scaleX || 1);
+    const height = imageData.height * (imageData.scaleY || 1);
+
+    // 应用变换
+    ctx.translate(centerX, centerY);
+    ctx.rotate((imageData.rotation || 0) * (Math.PI / 180));
+    ctx.translate(-centerX, -centerY);
+
+    // 绘制图片
+    ctx.drawImage(
+        img,
+        centerX - width / 2,
+        centerY - height / 2,
+        width,
+        height
+    );
+
+    ctx.restore();
+};
+
+// ---------- 命中检测与变换框 ----------
 
 // 获取文字边界框
 const getTextBounds = (): ElementBounds => {
-    if (!textCanvas.value) return { x: 0, y: 0, width: 0, height: 0, elementType: 'text', elementId: 'text' };
+    if (!sceneCanvas.value) return { x: 0, y: 0, width: 0, height: 0, elementType: 'text', elementId: 'text' };
     
-    const canvas = textCanvas.value;
+    const canvas = sceneCanvas.value;
     const text = bubbles_text.value || '';
     const lines = text.split('\n');
     
@@ -141,7 +457,7 @@ const getTextBounds = (): ElementBounds => {
     let maxWidth = 0;
     lines.forEach(line => {
         if (letter_spacing.value !== 0) {
-            const totalTextWidth = getTotalTextWidth(tempCtx, line, letter_spacing.value * 10);
+            const totalTextWidth = getTotalTextWidth(tempCtx, line, letter_spacing.value * POSITION_SCALE);
             maxWidth = Math.max(maxWidth, totalTextWidth);
         } else {
             maxWidth = Math.max(maxWidth, tempCtx.measureText(line).width);
@@ -149,8 +465,8 @@ const getTextBounds = (): ElementBounds => {
     });
     
     const totalHeight = lines.length * font_size.value * line_spacing.value;
-    const centerX = canvas.width / 2 + (text_positionx.value * 10 || 0);
-    const centerY = canvas.height / 2 + (text_positiony.value * 10 || 0);
+    const centerX = canvas.width / 2 + (text_positionx.value * POSITION_SCALE || 0);
+    const centerY = canvas.height / 2 + (text_positiony.value * POSITION_SCALE || 0);
     
     return {
         x: centerX - maxWidth / 2,
@@ -166,9 +482,9 @@ const getTextBounds = (): ElementBounds => {
 // 获取图片边界框
 const getImageBounds = (imageId: string): ElementBounds | null => {
     const image = imported_images.value.find(img => img.id === imageId);
-    if (!image || !imageCanvas.value) return null;
+    if (!image || !sceneCanvas.value) return null;
     
-    const canvas = imageCanvas.value;
+    const canvas = sceneCanvas.value;
     const centerX = canvas.width / 2 + (image.x || 0);
     const centerY = canvas.height / 2 + (image.y || 0);
     
@@ -324,6 +640,13 @@ const drawTransformBox = () => {
     ctx.restore();
 };
 
+// 清空交互画布（隐藏变换框）
+const clearTransformBox = () => {
+    const canvas = interactionCanvas.value;
+    if (!canvas) return;
+    canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+};
+
 // 获取鼠标相对于canvas的位置
 const getMousePos = (event: MouseEvent) => {
     if (!interactionCanvas.value) return { x: 0, y: 0 };
@@ -392,8 +715,9 @@ const getHandleAtPos = (mousePos: { x: number, y: number }): TransformHandle | n
 
 // 检测鼠标点击的元素
 const getElementAtPos = (mousePos: { x: number, y: number }): string | null => {
-    // 检查图片
-    for (const image of imported_images.value) {
+    // 检查图片（后画的图层在上，优先命中）
+    const sortedImages = store.getImagesByZIndex().slice().reverse();
+    for (const image of sortedImages) {
         const bounds = getImageBounds(image.id);
         if (!bounds) continue;
         
@@ -429,6 +753,16 @@ const getElementAtPos = (mousePos: { x: number, y: number }): string | null => {
     return null;
 };
 
+// 设置缩放控制点对应的光标
+const applyResizeCursor = (corner: string) => {
+    if (!interactionCanvas.value) return;
+    if (corner === 'tl' || corner === 'br') {
+        interactionCanvas.value.style.cursor = 'nw-resize';
+    } else {
+        interactionCanvas.value.style.cursor = 'ne-resize';
+    }
+};
+
 // 鼠标事件处理
 const handleMouseDown = (event: MouseEvent) => {
     const mousePos = getMousePos(event);
@@ -446,19 +780,9 @@ const handleMouseDown = (event: MouseEvent) => {
                 if (handle.type === 'move') {
                     interactionCanvas.value.style.cursor = 'move';
                 } else if (handle.type === 'resize') {
-                    // 根据角设置不同的缩放光标
-                    switch (handle.corner) {
-                        case 'tl':
-                        case 'br':
-                            interactionCanvas.value.style.cursor = 'nw-resize';
-                            break;
-                        case 'tr':
-                        case 'bl':
-                            interactionCanvas.value.style.cursor = 'ne-resize';
-                            break;
-                    }
+                    applyResizeCursor(handle.corner);
                 } else if (handle.type === 'rotate') {
-                    interactionCanvas.value.style.cursor = 'crosshair';
+                    interactionCanvas.value.style.cursor = ROTATE_CURSOR;
                 }
             }
             return;
@@ -475,7 +799,7 @@ const handleMouseDown = (event: MouseEvent) => {
         // 点击空白区域，取消选择
         store.setSelectedElement(null);
         showTransformBox.value = false;
-        drawTransformBox();
+        clearTransformBox();
     }
 };
 
@@ -490,8 +814,8 @@ const handleMouseMove = (event: MouseEvent) => {
         if (currentHandle.value.type === 'move') {
             // 移动元素
             if (bounds.elementType === 'text') {
-                store.text_positionx += deltaX / 10;
-                store.text_positiony += deltaY / 10;
+                store.text_positionx += deltaX / POSITION_SCALE;
+                store.text_positiony += deltaY / POSITION_SCALE;
             } else {
                 const image = imported_images.value.find(img => img.id === bounds.elementId);
                 if (image) {
@@ -552,10 +876,9 @@ const handleMouseMove = (event: MouseEvent) => {
             }
             
             if (bounds.elementType === 'text') {
-                // 累加角度变化，不限制范围，让computed setter处理范围限制
+                // 累加角度变化并标准化到-180到180范围内
                 let newRotation = store.text_rotation + deltaAngle;
                 
-                // 将角度标准化到-180到180范围内
                 while (newRotation > 180) {
                     newRotation -= 360;
                 }
@@ -594,19 +917,9 @@ const handleMouseMove = (event: MouseEvent) => {
                 if (handle.type === 'move') {
                     interactionCanvas.value.style.cursor = 'move';
                 } else if (handle.type === 'resize') {
-                    // 根据角设置不同的缩放光标
-                    switch (handle.corner) {
-                        case 'tl':
-                        case 'br':
-                            interactionCanvas.value.style.cursor = 'nw-resize';
-                            break;
-                        case 'tr':
-                        case 'bl':
-                            interactionCanvas.value.style.cursor = 'ne-resize';
-                            break;
-                    }
+                    applyResizeCursor(handle.corner);
                 } else if (handle.type === 'rotate') {
-                    interactionCanvas.value.style.cursor = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'24\' height=\'24\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'currentColor\' stroke-width=\'2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\'/%3E%3Cpath d=\'m21 3-3 5h5\'/%3E%3C/svg%3E") 12 12, auto';
+                    interactionCanvas.value.style.cursor = ROTATE_CURSOR;
                 }
             } else {
                 interactionCanvas.value.style.cursor = 'default';
@@ -623,466 +936,32 @@ const handleMouseUp = () => {
     }
 };
 
-// 获取当前字体的字体系列名
-const getCurrentFontFamily = () => {
-    // 如果bubblesfontstyle直接是字体系列名，直接返回
-    if (typeof bubblesfontstyle.value === 'string' && !bubblesfontstyle.value.includes('/')) {
-        return bubblesfontstyle.value;
-    }
-    
-    // 从所有字体（内置+自定义）中查找当前选中的字体
-    const allFonts = store.getAllFonts();
-    const currentFont = allFonts.find(font => font.url === bubblesfontstyle.value);
-    return currentFont?.fontFamily || 'AlimamaDongFangDaKai'; // 默认使用阿里妈妈东方大楷
-};
-
-// 绘制防抖管理
-let redrawTimer: ReturnType<typeof setTimeout> | null = null;
-
-// 防抖重绘函数 
-const debounceRedraw = () => {
-    if (redrawTimer) {
-        clearTimeout(redrawTimer);
-    }
-    redrawTimer = setTimeout(async () => {
-        try {
-            // 如果没有文字内容，清空文字相关画布
-            const text = bubbles_text.value?.trim();
-            if (!text) {
-                if (textCanvas.value) {
-                    const ctx = textCanvas.value.getContext('2d');
-                    if (ctx) {
-                        ctx.clearRect(0, 0, textCanvas.value.width, textCanvas.value.height);
-                    }
-                }
-                if (shadowCanvas.value) {
-                    const ctx = shadowCanvas.value.getContext('2d');
-                    if (ctx) {
-                        ctx.clearRect(0, 0, shadowCanvas.value.width, shadowCanvas.value.height);
-                    }
-                }
-            } else {
-                // 在绘制前尝试确保当前字体对要绘制的文本已加载（对分片字体有效）
-                const fontFamily = getCurrentFontFamily();
-                await ensureFontLoadedForText(fontFamily, text);
-
-                // 执行文字绘制
-                await drawTextCanvas();
-                await drawShadowCanvas();
-            }
-            
-            // 绘制图片
-            drawImageCanvas();
-            
-            // 更新Canvas图层的z-index
-            updateCanvasZIndex();
-            
-            // 重新绘制变换框
-            drawTransformBox();
-        } catch (error) {
-            console.warn('绘制时出错:', error);
-        } finally {
-            redrawTimer = null;
-        }
-    }, 150); // 增加防抖时间到150ms
-};
-
-// 确保指定字体已为要绘制的文本加载完毕（用于分片字体按需加载后触发重绘）
-const ensureFontLoadedForText = async (fontFamily: string, text: string) => {
-    if (!text || !fontFamily) return;
-    try {
-        // 如果支持 FontFaceSet API，尝试加载包含当前文本的字体片段
-        if (document.fonts && typeof document.fonts.load === 'function') {
-            // load 的第二个参数可传要测试的字符/字符串，以便按需加载对应的分片
-            const size = Math.max(16, Math.floor(font_size.value));
-            const loadPromise = document.fonts.load(`bold ${size}px "${fontFamily}"`, text);
-            // 设置一个短超时（800ms）以避免阻塞渲染
-            await Promise.race([loadPromise, new Promise(resolve => setTimeout(resolve, 800))]);
-        }
-    } catch (e) {
-        // 忽略字体加载错误，继续绘制（会使用回退字体）
-        // console.warn('字体加载等待失败:', e);
-    }
-};
-
-const drawBubbleCanvas = () => {
-    if (!bubbleCanvas.value) return;
-
-    const canvas = bubbleCanvas.value;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    if (bubbles_style.value) {
-        const bgImg = new Image();
-        bgImg.onload = () => {
-            canvas.width = bgImg.width;
-            canvas.height = bgImg.height;
-            canvas.style.width = '100%';
-            canvas.style.height = 'auto';
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(bgImg, 0, 0);
-
-            // 同步所有画布的尺寸
-            if (shadowCanvas.value) {
-                shadowCanvas.value.width = canvas.width;
-                shadowCanvas.value.height = canvas.height;
-                shadowCanvas.value.style.width = '100%';
-                shadowCanvas.value.style.height = 'auto';
-                drawShadowCanvas();
-            }
-            if (textCanvas.value) {
-                textCanvas.value.width = canvas.width;
-                textCanvas.value.height = canvas.height;
-                textCanvas.value.style.width = '100%';
-                textCanvas.value.style.height = 'auto';
-                drawTextCanvas();
-            }
-            if (imageCanvas.value) {
-                imageCanvas.value.width = canvas.width;
-                imageCanvas.value.height = canvas.height;
-                imageCanvas.value.style.width = '100%';
-                imageCanvas.value.style.height = 'auto';
-                drawImageCanvas();
-            }
-            if (interactionCanvas.value) {
-                interactionCanvas.value.width = canvas.width;
-                interactionCanvas.value.height = canvas.height;
-                interactionCanvas.value.style.width = '100%';
-                interactionCanvas.value.style.height = 'auto';
-                drawTransformBox();
-            }
-            
-            // 更新Canvas图层的z-index
-            updateCanvasZIndex();
-        };
-        bgImg.src = bubbles_style.value;
-    }
-};
-
-const drawTextWithSpacing = (
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  letterSpacing: number
-) => {
-  const characters = text.split('');
-  
-  let currentX = x;
-
-  characters.forEach((char) => {
-    ctx.fillText(char, currentX, y);
-    currentX += ctx.measureText(char).width + letterSpacing;
-  });
-};
-
-// 辅助函数：计算总文本宽度
-const getTotalTextWidth = (ctx, text, letterSpacing) => {
-  const characters = text.split('');
-  return characters.reduce(
-    (acc, char) => acc + ctx.measureText(char).width + letterSpacing,
-    -letterSpacing // 最后一个字符不需要额外的字间距
-  );
-};
-
-const drawStrokeTextWithSpacing = (
-    ctx: CanvasRenderingContext2D,
-    text: string,
-    x: number,
-    y: number,
-    letterSpacing: number
-) => {
-    const characters = text.split('');
-    let currentX = x;
-
-    characters.forEach((char) => {
-        ctx.strokeText(char, currentX, y);
-        currentX += ctx.measureText(char).width + letterSpacing;
-    });
-};
-
-// 绘制图片画布
-const drawImageCanvas = () => {
-    if (!imageCanvas.value) return;
-
-    const canvas = imageCanvas.value;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // 按图层顺序绘制所有导入的图片
-    const sortedImages = store.getImagesByZIndex();
-    
-    sortedImages.forEach(imageData => {
-        if (!imageData.url) return;
-
-        const img = new Image();
-        img.onload = () => {
-            ctx.save();
-
-            // 计算图片在画布上的位置
-            const centerX = canvas.width / 2 + (imageData.x || 0);
-            const centerY = canvas.height / 2 + (imageData.y || 0);
-            const width = imageData.width * (imageData.scaleX || 1);
-            const height = imageData.height * (imageData.scaleY || 1);
-
-            // 应用变换
-            ctx.translate(centerX, centerY);
-            ctx.rotate((imageData.rotation || 0) * (Math.PI / 180));
-            ctx.translate(-centerX, -centerY);
-
-            // 绘制图片
-            ctx.drawImage(
-                img,
-                centerX - width / 2,
-                centerY - height / 2,
-                width,
-                height
-            );
-
-            ctx.restore();
-        };
-        img.src = imageData.url;
-    });
-};
-
-const drawShadowCanvas = () => {
-    if (!shadowCanvas.value) return Promise.resolve();
-
-    const canvas = shadowCanvas.value;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return Promise.resolve();
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    // 如果阴影开关关闭，直接返回
-    if (!shadow_switch.value) return Promise.resolve();
-
-    const fontFamily = getCurrentFontFamily();
-    const text = bubbles_text.value || '';
-    
-    // 对于分片字体，直接绘制，不需要等待检查
-    ctx.font = `bold ${font_size.value}px '${fontFamily}', sans-serif`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
-    ctx.lineJoin = 'round'; // 改善描边效果
-
-    const lines = text.split('\n');
-    const totalHeight = lines.length * font_size.value * line_spacing.value;
-    const baseX = canvas.width / 2 + (text_positionx.value * 10 || 0);
-    const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2 + (text_positiony.value * 10 || 0);
-    
-    // 应用旋转变换
-    ctx.save();
-    ctx.translate(baseX, baseY);
-    ctx.rotate(text_rotation.value * (Math.PI / 180));
-    ctx.translate(-baseX, -baseY);
-
-    // 定义多个阴影层次
-    const shadowLayers = [
-        { offsetX: shadow_positionx.value, offsetY: shadow_positiony.value, color: bubbles_shadow_color.value },
-        { offsetX: shadow_positionx.value * 1.5, offsetY: shadow_positiony.value * 1.5, color: bubbles_shadow_color.value },
-        { offsetX: shadow_positionx.value * 2, offsetY: shadow_positiony.value * 2, color: bubbles_shadow_color.value },
-        { offsetX: shadow_positionx.value * 2.5, offsetY: shadow_positiony.value * 2.5, color: bubbles_shadow_color.value },
-        { offsetX: shadow_positionx.value * 3, offsetY: shadow_positiony.value * 3, color: bubbles_shadow_color.value },
-        { offsetX: shadow_positionx.value * 3.5, offsetY: shadow_positiony.value * 3.5, color: bubbles_shadow_color.value },
-        { offsetX: shadow_positionx.value * 4, offsetY: shadow_positiony.value * 4, color: bubbles_shadow_color.value },
-        { offsetX: shadow_positionx.value * 4.5, offsetY: shadow_positiony.value * 4.5, color: bubbles_shadow_color.value },
-        { offsetX: shadow_positionx.value * 5, offsetY: shadow_positiony.value * 5, color: bubbles_shadow_color.value },
-        // 可根据需要添加更多阴影层次
-    ];
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const y = baseY + i * font_size.value * line_spacing.value;
-
-        shadowLayers.forEach(layer => {
-            // 绘制描边文字
-            if (stroke_switch.value) {
-                ctx.lineWidth = stroke_size.value * 3;
-                ctx.strokeStyle = bubbles_shadow_color.value; // 描边颜色保持不变
-
-                ctx.fillStyle = layer.color;
-
-                if (letter_spacing.value !== 0) {
-                    const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
-                    const x = baseX + layer.offsetX - totalTextWidth / 2;
-                    drawStrokeTextWithSpacing(ctx, line, x, y + layer.offsetY, letter_spacing.value * 10);
-                } else {
-                    const x = baseX + layer.offsetX;
-                    ctx.strokeText(line, x, y + layer.offsetY);
-                }
-            }
-
-            // 绘制填充文字
-            ctx.fillStyle = layer.color;
-            if (letter_spacing.value !== 0) {
-                const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
-                const x = baseX + layer.offsetX - totalTextWidth / 2;
-                drawTextWithSpacing(ctx, line, x, y + layer.offsetY, letter_spacing.value * 10);
-            } else {
-                const x = baseX + layer.offsetX;
-                ctx.fillText(line, x, y + layer.offsetY);
-            }
-        });
-    }
-
-    // 恢复画布状态
-    ctx.restore();
-    return Promise.resolve();
-};
-
-const drawTextCanvas = () => {
-    if (!textCanvas.value) return Promise.resolve();
-
-    const canvas = textCanvas.value;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return Promise.resolve();
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    const fontFamily = getCurrentFontFamily();
-    const text = bubbles_text.value || '';
-    
-    // 对于分片字体，直接绘制，不需要等待检查
-    ctx.font = `bold ${font_size.value}px '${fontFamily}', sans-serif`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = letter_spacing.value !== 0 ? 'left' : 'center';
-    ctx.lineJoin = 'round'; // 改善描边效果
-
-    const lines = text.split('\n');
-    const totalHeight = lines.length * font_size.value * line_spacing.value;
-    const baseX = canvas.width / 2 + (text_positionx.value * 10 || 0);
-    const baseY = (canvas.height / 2) - (totalHeight / 2) + (font_size.value * line_spacing.value) / 2  + (text_positiony.value * 10 || 0);
-
-    // 应用旋转变换
-    ctx.save();
-    ctx.translate(baseX, baseY);
-    ctx.rotate(text_rotation.value * (Math.PI / 180));
-    ctx.translate(-baseX, -baseY);
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const y = baseY + i * font_size.value * line_spacing.value;
-
-        // 绘制描边文字
-        if (stroke_switch.value) {
-            ctx.lineWidth = stroke_size.value;
-            ctx.strokeStyle = bubbles_shadow_color.value; // 描边颜色保持不变
-
-            if (letter_spacing.value !== 0) {
-                const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
-                const x = baseX - totalTextWidth / 2;
-                drawStrokeTextWithSpacing(ctx, line, x, y, letter_spacing.value * 10);
-            } else {
-                const x = baseX;
-                ctx.strokeText(line, x, y);
-            }
-        }
-
-        // 绘制填充文字
-        ctx.fillStyle = bubbles_text_color.value;
-        if (letter_spacing.value !== 0) {
-            const totalTextWidth = getTotalTextWidth(ctx, line, letter_spacing.value * 10);
-            const x = baseX - totalTextWidth / 2;
-            drawTextWithSpacing(ctx, line, x, y, letter_spacing.value * 10);
-        } else {
-            const x = baseX;
-            ctx.fillText(line, x, y);
-        }
-    }
-    
-    // 恢复画布状态
-    ctx.restore();
-    return Promise.resolve();
-};
-
+// ---------- 导出 ----------
 const exportAsImage = async () => {
-    if (!bubbleCanvas.value || !textCanvas.value || !shadowCanvas.value || !imageCanvas.value) return;
+    const canvas = sceneCanvas.value;
+    if (!canvas) return;
 
-    const exportCanvas = document.createElement('canvas');
-    exportCanvas.width = bubbleCanvas.value.width;
-    exportCanvas.height = bubbleCanvas.value.height;
-    const ctx = exportCanvas.getContext('2d');
-    if (!ctx) return;
+    // 确保所有图片已解码，然后强制完成一次完整绘制，导出与预览完全一致的场景
+    await Promise.allSettled(
+        store.imported_images.filter(img => img.url).map(img => loadCachedImage(img.url))
+    );
+    await drawScene();
 
-    // 绘制背景气泡
-    ctx.drawImage(bubbleCanvas.value, 0, 0);
-
-    // 获取统一排序的图层
-    const allElements = store.getAllElementsSortedByZIndex();
-    
-    // 依次绘制每个图层
-    for (const element of allElements) {
-        if (element.type === 'text') {
-            // 绘制文字相关图层
-            const textContent = bubbles_text.value?.trim();
-            if (textContent) {
-                // 先绘制阴影（如果启用）
-                if (shadow_switch.value) {
-                    ctx.drawImage(shadowCanvas.value, 0, 0);
-                }
-                // 然后绘制文字（包含描边）
-                ctx.drawImage(textCanvas.value, 0, 0);
-            }
-        } else if (element.type === 'image') {
-            // 绘制图片
-            const imageData = imported_images.value.find(img => img.id === element.id);
-            if (imageData) {
-                await drawSingleImageToCanvas(ctx, imageData, exportCanvas.width, exportCanvas.height);
-            }
-        }
-    }
-
-    // 下载图片
+    // 下载图片（文件名带文字摘要）
+    const snippet = (bubbles_text.value || '').trim().slice(0, 12).replace(/[\\/:*?"<>|\s]+/g, '_');
     const link = document.createElement('a');
-    link.href = exportCanvas.toDataURL('image/png');
-    link.download = 'design.png';
+    link.href = canvas.toDataURL('image/png');
+    link.download = snippet ? `objection-${snippet}.png` : 'objection-design.png';
     link.click();
 
     // 触发导出完成事件
     emit('export-complete');
 };
 
-// 辅助函数：将单个图片绘制到指定canvas
-const drawSingleImageToCanvas = (ctx: CanvasRenderingContext2D, imageData: any, canvasWidth: number, canvasHeight: number): Promise<void> => {
-    return new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-            ctx.save();
-
-            const centerX = canvasWidth / 2 + (imageData.x || 0);
-            const centerY = canvasHeight / 2 + (imageData.y || 0);
-            const width = imageData.width * (imageData.scaleX || 1);
-            const height = imageData.height * (imageData.scaleY || 1);
-
-            ctx.translate(centerX, centerY);
-            ctx.rotate((imageData.rotation || 0) * (Math.PI / 180));
-            ctx.translate(-centerX, -centerY);
-
-            ctx.drawImage(
-                img,
-                centerX - width / 2,
-                centerY - height / 2,
-                width,
-                height
-            );
-
-            ctx.restore();
-            resolve();
-        };
-        img.onerror = () => {
-            console.warn('图片加载失败:', imageData.url);
-            resolve();
-        };
-        img.src = imageData.url;
-    });
-};
-
 defineExpose({ exportAsImage });
 
-watch(bubbles_style, drawBubbleCanvas);
+// ---------- 监听 ----------
+watch(bubbles_style, loadBubble);
 
 // 监听文字相关变化
 watch(
@@ -1111,9 +990,7 @@ watch(
 
 // 监听图片变化
 watch(imported_images, () => {
-    drawImageCanvas();
-    updateCanvasZIndex();
-    drawTransformBox();
+    debounceRedraw();
 }, { deep: true });
 
 // 监听选中元素变化
@@ -1127,12 +1004,7 @@ watch(selected_element, (newElement) => {
         }, 100);
     } else {
         showTransformBox.value = false;
-        if (interactionCanvas.value) {
-            const ctx = interactionCanvas.value.getContext('2d');
-            if (ctx) {
-                ctx.clearRect(0, 0, interactionCanvas.value.width, interactionCanvas.value.height);
-            }
-        }
+        clearTransformBox();
     }
 });
 
@@ -1148,7 +1020,7 @@ watch(bubbles_text, (newText) => {
 
 onMounted(() => {
     // 对于分片字体系统，直接初始化绘制即可
-    drawBubbleCanvas();
+    loadBubble();
 });
 </script>
 
@@ -1165,28 +1037,19 @@ onMounted(() => {
     max-width: 100%;
 }
 
-.shadow-canvas {
-    position: absolute;
-    top: 0;
-    left: 0;
-}
-
-.text-canvas {
-    position: absolute;
-    top: 0;
-    left: 0;
-}
-
-.image-canvas {
-    position: absolute;
-    top: 0;
-    left: 0;
+.scene-canvas {
+    /* 场景画布处于文档流中，决定容器高度 */
+    position: relative;
+    display: block;
+    z-index: 1;
 }
 
 .interaction-canvas {
     position: absolute;
     top: 0;
     left: 0;
+    z-index: 2;
     pointer-events: auto;
 }
+
 </style>
