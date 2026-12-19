@@ -4,45 +4,41 @@ import HomeView from './HomeView.vue';
 import AppFooter from '../components/AppFooter.vue';
 import { ref, onMounted } from 'vue';
 import DesignImage from '@/components/DesignImage.vue';
-import ExportDialog from '@/components/ExportDialog.vue'; // 导入 ExportDialog 组件
-import AboutDialog from '@/components/AboutDialog.vue'; // 导入 AboutDialog 组件
-import FontImportDialog from '@/components/FontImportDialog.vue'; // 导入 FontImportDialog 组件
-import ImageImportDialog from '@/components/MaterialLibraryDialog.vue'; // 导入 MaterialLibraryDialog 组件
+import ExportDialog from '@/components/ExportDialog.vue';
+import AboutDialog from '@/components/AboutDialog.vue';
+import FontImportDialog from '@/components/FontImportDialog.vue';
+import MaterialLibraryDialog from '@/components/MaterialLibraryDialog.vue';
 import { store } from '@/stores/index.js';
 import { addFontToDocument } from '@/utils/fontUtils.js';
 
-const aboutVisible = ref(false); // 控制 AboutDialog 可见性的变量
-const fontImportVisible = ref(false); // 控制 FontImportDialog 可见性的变量
-const imageImportVisible = ref(false); // 控制 MaterialLibraryDialog 可见性的变量
+const aboutVisible = ref(false);
+const fontImportVisible = ref(false);
+const materialLibraryVisible = ref(false);
 
 const openAboutDialog = () => {
-  aboutVisible.value = true; // 显示 AboutDialog
+  aboutVisible.value = true;
 };
 
 const openFontImportDialog = () => {
-  fontImportVisible.value = true; // 显示 FontImportDialog
+  fontImportVisible.value = true;
 };
 
-const openImageImportDialog = () => {
-  imageImportVisible.value = true; // 显示 MaterialLibraryDialog
+const openMaterialLibraryDialog = () => {
+  materialLibraryVisible.value = true;
 };
 
+// 画布组件的唯一实例，通过 slot 渲染在 HomeView 的左侧栏，导出时直接使用其 ref
 const designImageRef = ref();
-const dialogVisible = ref(false); // 控制 ExportDialog 可见性的变量
+const dialogVisible = ref(false);
 
 // 打开导出对话框
 const openExportDialog = () => {
-  dialogVisible.value = true; // 显示 ExportDialog
+  dialogVisible.value = true;
 };
 
 // 处理进度条完成后开始导出
 const handleStartExport = () => {
-  designImageRef.value.exportAsImage(); 
-};
-
-// 处理导出完成后的逻辑
-const handleExportComplete = () => {
-  console.log('导出完成');
+  designImageRef.value?.exportAsImage();
 };
 
 // 初始化自定义字体
@@ -57,13 +53,10 @@ const initializeCustomFonts = async () => {
         const fontFace = new FontFace(font.fontFamily, `url(${font.url})`);
         await fontFace.load();
         await addFontToDocument(fontFace);
-        console.log(`自定义字体 ${font.name} 加载成功`);
       } catch (error) {
         console.warn(`自定义字体 ${font.name} 加载失败:`, error);
       }
     }
-    
-    console.log(`成功初始化 ${store.customFonts.length} 个自定义字体`);
   } catch (error) {
     console.error('初始化自定义字体失败:', error);
   }
@@ -82,23 +75,26 @@ onMounted(() => {
           @export="openExportDialog" 
           @about="openAboutDialog"
           @import-font="openFontImportDialog"
-          @import-image="openImageImportDialog"
+          @import-image="openMaterialLibraryDialog"
         />
       </el-header>
-      <el-main><HomeView /></el-main>
+      <el-main>
+        <HomeView>
+          <template #canvas>
+            <DesignImage ref="designImageRef" />
+          </template>
+        </HomeView>
+      </el-main>
       <el-footer><AppFooter /></el-footer>
     </el-container>
-    <!-- 隐藏 DesignImage 组件 -->
-    <DesignImage ref="designImageRef" style="display: none;" />
     <ExportDialog 
       :visible="dialogVisible" 
       @close="dialogVisible = false" 
       @start-export="handleStartExport" 
-      @export-complete="handleExportComplete" 
     />
     <AboutDialog :visible="aboutVisible"  @close="aboutVisible = false" />
     <FontImportDialog :visible="fontImportVisible"  @close="fontImportVisible = false" />
-    <ImageImportDialog :visible="imageImportVisible" @close="imageImportVisible = false" />
+    <MaterialLibraryDialog :visible="materialLibraryVisible" @close="materialLibraryVisible = false" />
   </div>
 </template>
 

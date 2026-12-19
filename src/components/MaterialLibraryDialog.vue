@@ -126,6 +126,7 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { UploadFilled, Picture } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { store } from '@/stores/index.js';
+import { formatFileSize } from '@/utils/fontStorage.js';
 
 interface Props {
   visible: boolean;
@@ -146,12 +147,7 @@ const emit = defineEmits<{
   (e: 'import-success'): void;
 }>();
 
-const dialogVisible = computed({
-  get: () => props.visible,
-  set: () => {
-    // 不再需要 setter，因为我们直接使用 props.visible
-  }
-});
+const dialogVisible = computed(() => props.visible);
 
 const activeTab = ref('built-in');
 const activeCategory = ref('all');
@@ -201,6 +197,15 @@ const canImport = computed(() => {
 });
 
 // 加载内置素材 - 基于清单文件
+// 清单条目支持两种写法：
+//   1. 纯文件名字符串（会逐文件 HEAD 探测并从前缀解析分类/名称）
+//   2. { file, name, category } 对象（推荐，直接使用，无额外请求）
+const normalizeManifestEntry = (entry: any): { file: string; name?: string; category?: string } | null => {
+  if (typeof entry === 'string') return { file: entry };
+  if (entry && typeof entry.file === 'string') return entry;
+  return null;
+};
+
 const loadBuiltInMaterials = async () => {
   try {
     const baseUrl = window.location.origin + window.location.pathname;
@@ -217,42 +222,51 @@ const loadBuiltInMaterials = async () => {
     const manifest = await manifestResponse.json();
     const fileList = manifest.files || [];
 
-    console.log('从清单文件加载素材:', fileList);
-
     // 检查每个文件是否存在并添加到素材列表
-    for (const filename of fileList) {
-      try {
-        const url = `${baseUrl}${filename}`;
-        const response = await fetch(url, { method: 'HEAD' });
-        
-        if (response.ok) {
-          const { category, displayName } = parseMaterialFilename(filename);
-          
-          materials.push({
-            id: `material_${filename.replace(/[^a-zA-Z0-9]/g, '_')}`,
-            name: displayName,
-            url: url,
-            type: 'built-in',
-            category: category,
-            filename: filename
-          });
-        } else {
-          console.warn(`清单中的文件不存在: ${filename}`);
+    for (const rawEntry of fileList) {
+      const entry = normalizeManifestEntry(rawEntry);
+      if (!entry) continue;
+
+      const filename = entry.file;
+      const url = `${baseUrl}${filename}`;
+      let category = entry.category;
+      let displayName = entry.name;
+
+      // 旧格式清单（纯文件名）：需要探测文件存在性并解析名称/分类
+      if (!category || !displayName) {
+        try {
+          const response = await fetch(url, { method: 'HEAD' });
+          if (!response.ok) {
+            console.warn(`清单中的文件不存在: ${filename}`);
+            continue;
+          }
+        } catch (error) {
+          console.warn(`检查素材文件失败: ${filename}`, error);
+          continue;
         }
-      } catch (error) {
-        console.warn(`检查素材文件失败: ${filename}`, error);
+        const parsed = parseMaterialFilename(filename);
+        category = category || parsed.category;
+        displayName = displayName || parsed.displayName;
       }
+
+      materials.push({
+        id: `material_${filename.replace(/[^a-zA-Z0-9]/g, '_')}`,
+        name: displayName,
+        url: url,
+        type: 'built-in',
+        category: category,
+        filename: filename
+      });
     }
 
     builtInMaterials.value = materials;
-    console.log(`加载了 ${materials.length} 个内置素材`);
   } catch (error) {
     console.error('加载内置素材失败:', error);
     builtInMaterials.value = [];
   }
 };
 
-// 解析素材文件名
+// 解析素材文件名（旧格式清单的兜底逻辑）
 const parseMaterialFilename = (filename: string): { category: string, displayName: string } => {
   // 移除文件扩展名
   const nameWithoutExt = filename.replace(/\.[^/.]+$/, '');
@@ -265,20 +279,15 @@ const parseMaterialFilename = (filename: string): { category: string, displayNam
     category = 'role';
   }
   
-  // 提取显示名称 (去掉前缀和连字符)
+  // 提取显示名称 (去掉分类前缀)
   let displayName = nameWithoutExt;
   if (nameWithoutExt.includes('-')) {
-    displayName = nameWithoutExt.split('-').slice(1).join('');
+    displayName = nameWithoutExt.split('-').slice(1).join('-');
   }
   
-  // 格式化显示名称：将驼峰命名转换为空格分隔的标题格式
-  displayName = displayName
-    // 在大写字母前添加空格 (除了第一个字符)
-    .replace(/([A-Z])/g, ' $1')
-    // 去掉开头可能的空格
-    .trim()
-    // 确保首字母大写
-    .charAt(0).toUpperCase() + displayName.replace(/([A-Z])/g, ' $1').trim().slice(1);
+  // 将驼峰命名转换为空格分隔的标题格式，并确保首字母大写
+  displayName = displayName.replace(/([A-Z])/g, ' $1').trim();
+  displayName = displayName.charAt(0).toUpperCase() + displayName.slice(1);
   
   return { category, displayName };
 };
@@ -337,7 +346,7 @@ const handleImport = async () => {
     if (activeTab.value === 'built-in' && selectedMaterial.value) {
       // 导入内置素材
       imageData = {
-        id: `material_${selectedMaterial.value.id}_${Date.now()}`,
+        id: crypto.randomUUID(),
         name: selectedMaterial.value.name,
         url: selectedMaterial.value.url,
         size: 0, // 内置素材不记录大小
@@ -378,7 +387,7 @@ const handleImport = async () => {
     } else if (activeTab.value === 'local-import' && selectedFile.value && previewImage.value) {
       // 导入本地图片
       imageData = {
-        id: `img_${store.next_image_id}_${Date.now()}`,
+        id: crypto.randomUUID(),
         name: selectedFile.value.name,
         url: previewImage.value, // base64 URL
         size: selectedFile.value.size,
@@ -433,17 +442,6 @@ const handleImport = async () => {
   } finally {
     importing.value = false;
   }
-};
-
-// 格式化文件大小
-const formatFileSize = (bytes: number | undefined): string => {
-  if (!bytes) return '0 B';
-  
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 };
 
 // 处理关闭

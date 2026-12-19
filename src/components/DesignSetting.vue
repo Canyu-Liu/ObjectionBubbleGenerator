@@ -140,7 +140,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 import { store } from '@/stores/index.js'
 
 const bubbles_text = computed({
@@ -190,8 +190,6 @@ const bubblesfontstyle = computed({
     set: (value) => store.bubblesfontstyle = value
 })
 
-const bubblesfonts = computed(() => store.bubblesfonts)
-
 // 获取所有字体（内置 + 自定义）
 const allFonts = computed(() => store.getAllFonts())
 
@@ -239,16 +237,7 @@ const text_rotation = computed({
         store.text_rotation = normalizedValue;
     }
 });
-
-// watch(() => store.bubbles_style, (newVal) => {
-//     console.log('当前的 bubbles_style 值:', newVal);
-// });
-
-// watch(bubbles_text, (newVal) => {
-//     console.log('当前的气泡文字值:', newVal);
-// });
 </script>
-
 <style lang="scss">
 .el-row {
     margin-bottom: 20px;

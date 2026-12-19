@@ -52,8 +52,9 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { ref, watch, onUnmounted } from 'vue';
 import { Share } from '@element-plus/icons-vue';
+import { ElMessage } from 'element-plus';
 
 // 定义 props
 const props = defineProps({
@@ -79,8 +80,9 @@ const formatPercentage = (percentage) => {
 // 分享功能
 const share = () => {
     // 复制到剪切板
-    navigator.clipboard.writeText(window.location.href);
-    alert('链接已复制到剪切板！');
+    navigator.clipboard.writeText(window.location.href)
+        .then(() => ElMessage.success('链接已复制到剪切板！'))
+        .catch(() => ElMessage.error('复制失败，请手动复制浏览器地址栏链接'));
 };
 
 // 进度条
@@ -122,6 +124,13 @@ watch(
         }
     }
 );
+
+// 组件卸载时兜底清理定时器
+onUnmounted(() => {
+    if (interval.value) {
+        clearInterval(interval.value);
+    }
+});
 </script>
 
 <style scoped>

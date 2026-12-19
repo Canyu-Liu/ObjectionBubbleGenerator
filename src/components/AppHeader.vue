@@ -9,7 +9,8 @@
         @select="handleSelect"
     >
         <el-menu-item index="0">
-            <img style="height: 80%" src="/logo.webp" alt="Element logo" />
+            <!-- logo 为自备资源，用运行时引用避免构建期强依赖 public/logo.webp -->
+            <img style="height: 80%" :src="logoSrc" alt="异议气泡制作器 Logo" />
         </el-menu-item> 
         <el-menu-item index="1"> 
             <el-text class="about-item" @click="$emit('about')">关于</el-text>
@@ -30,7 +31,7 @@
         <div class="mobile-header-content">
             <!-- Logo 和标题 -->
             <div class="mobile-logo">
-                <img src="/logo.webp" alt="Logo" class="mobile-logo-img" />
+                <img :src="logoSrc" alt="Logo" class="mobile-logo-img" />
             </div>
             
             <!-- 汉堡菜单按钮 -->
@@ -70,7 +71,6 @@
 <script lang="ts" setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 import { Upload, Picture, Menu, Close, InfoFilled, Download } from '@element-plus/icons-vue'
-import { store } from '@/stores/index.js'
 import '@/assets/AlimamaDongFangDaKai-font.css'; // 导入阿里妈妈东方大楷分片字体CSS
 
 // 定义emits
@@ -79,6 +79,9 @@ const emit = defineEmits(['about', 'import-font', 'import-image', 'export'])
 const activeIndex = ref('1')
 const isMobile = ref(false)
 const menuVisible = ref(false)
+
+// logo 属自备静态资源（见 README），BASE_URL 保证子路径部署也可用
+const logoSrc = `${import.meta.env.BASE_URL}logo.webp`
 
 const handleSelect = (key: string, keyPath: string[]) => {
     // console.log(key, keyPath);
